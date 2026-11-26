@@ -1,0 +1,17 @@
+# ############################################################################################################################################################
+# ################################################ Nightly jobs (scheduled pipelines on tag "nightly") #####################################################
+# ############################################################################################################################################################
+
+# This file holds the nightly jobs of the SC FRAMEWORK pipeline.
+# .gitlab-ci.yml includes it only for scheduled pipelines.
+# Every job carries the nightly rule: schedule pipeline on the tag "nightly".
+
+# Rebuild the Docker image to catch dependency drift; pushed only as tag "nightly"
+build-nightly-image:
+  extends: build
+  needs: []  # does not depend on extract-version
+  script:
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:nightly" .  # build the image from Dockerfile in the repository
+    - docker push "$CI_REGISTRY_IMAGE:nightly"  # push only the nightly tag
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
