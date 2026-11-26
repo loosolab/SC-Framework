@@ -18,6 +18,9 @@
 #             Also a GitLab release and tag is created.
 # 7. .post: This stage is used to delete orphan tags from the registry.
 #           It is used to delete tags that are not associated with a branch or a semantic version.
+#
+# A scheduled pipeline on the moving tag "nightly" re-tests the latest release (image rebuild, tests, notebooks, docs and package build; no uploads).
+# The job "move-nightly-tag" moves the tag "nightly" to the latest commit on main after each release.
 
 stages:
   - .pre
@@ -27,6 +30,13 @@ stages:
   - deploy
   - publish
   - .post
+
+# Moving the "nightly" tag must not start a pipeline; only the schedule runs on it.
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG == "nightly" && $CI_PIPELINE_SOURCE != "schedule"  # moving the nightly tag must not start a pipeline
+      when: never
+    - when: always  # all other pipelines are created as before
 
 # ############################################################################################################################################################
 # ######################################################### pre ##############################################################################################
