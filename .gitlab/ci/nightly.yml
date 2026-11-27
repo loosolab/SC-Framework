@@ -15,3 +15,49 @@ build-nightly-image:
     - docker push "$CI_REGISTRY_IMAGE:nightly"  # push only the nightly tag
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+
+# Run the import test on the nightly pipeline
+test import nightly:
+  extends: test import
+  needs: []  # do not wait on stages that contain the leftover jobs
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+
+# Run the tests with coverage in the freshly built nightly image
+test coverage nightly:
+  extends: test coverage
+  image:
+    name: "$CI_REGISTRY_IMAGE:nightly"
+    pull_policy: always  # make sure the fresh nightly image is pulled
+  needs: [build-nightly-image]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+
+# Run the RNA notebooks in the freshly built nightly image
+notebooks-RNA-nightly:
+  extends: notebooks-RNA
+  image:
+    name: "$CI_REGISTRY_IMAGE:nightly"  # pull_policy: always is kept from notebooks-RNA
+  needs: [build-nightly-image]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+
+# Run the ATAC notebooks in the freshly built nightly image
+notebooks-ATAC-nightly:
+  extends: notebooks-ATAC
+  image:
+    name: "$CI_REGISTRY_IMAGE:nightly"  # pull_policy: always is kept from notebooks-ATAC
+  needs: [build-nightly-image]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+
+# Build the documentation in the freshly built nightly image
+build-pages-nightly:
+  extends: build-pages
+  image:
+    name: "$CI_REGISTRY_IMAGE:nightly"
+    pull_policy: always  # make sure the fresh nightly image is pulled
+  needs: [build-nightly-image]  # replaces the original needs, so get-container-tag is not pulled in
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
+      allow_failure: false
