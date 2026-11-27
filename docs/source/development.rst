@@ -669,3 +669,32 @@ The changelog is in `markdown-format <https://en.wikipedia.org/wiki/Markdown>`_.
 - If possible, **add an issue number** to the end of the entry.
 - The ``Changes to notebooks`` section can be skipped if there are no changes to the notebooks.
 - Keep it short and link information e.g. an issue for details.
+
+CI/CD
+-----
+
+Nightly builds
+~~~~~~~~~~~~~~
+
+A scheduled pipeline tests the latest release every night to catch breakage caused by changes in the dependencies. It runs on the git tag ``nightly``, which always points to the latest release.
+
+The nightly jobs live in ``.gitlab/ci/nightly.yml``, which ``.gitlab-ci.yml`` includes only for scheduled pipelines. Each job is an ``extends:`` variant of the regular job, so changes to the regular job carry over to its nightly variant.
+
+- **What runs:** the Docker image is rebuilt and pushed as ``:nightly``, followed by the import and coverage tests, the RNA and ATAC notebooks, the documentation build and the package build (including the PyPI size check).
+- **What never runs:** uploads, releases, PyPI and pages. No image tag other than ``:nightly`` is pushed.
+
+After each release on ``main``, the ``move-nightly-tag`` job moves the ``nightly`` tag to the released commit. Pushing the tag does not start a pipeline.
+
+**One-time setup**
+
+- Create a `pipeline schedule <https://docs.gitlab.com/ci/pipelines/schedules/>`__ that targets the tag ``nightly`` (e.g. daily at 02:00).
+- ``API_TOKEN`` needs the ``api`` scope and the Maintainer role, so ``move-nightly-tag`` can delete and create the tag.
+- Before the first release that contains the nightly CI config, the tag can be created by hand on a commit that already contains it. Otherwise the first release creates it.
+
+After the first release with this change, check that the schedule is still active.
+
+**Manual trigger:** use "Run schedule now" on the schedule. "Run pipeline" on ``nightly`` is intentionally ignored, because ``workflow:rules`` drops all non-schedule pipelines on that tag.
+
+**Recovery:** if ``move-nightly-tag`` fails and ``nightly`` is missing, recreate it from the latest ``v*`` tag via Code → Tags → New tag. If two release pipelines on ``main`` ever run at the same time, verify under Code → Tags that ``nightly`` points at the latest release.
+
+The ``nightly`` badge in the README shows the status of the latest nightly pipeline.
