@@ -658,6 +658,53 @@ PyPI:
   retry: 2
 
 
+# Move the git tag "nightly" to the released commit, so the nightly schedule tests the latest release
+# Runs only after a successful PyPI upload; fails loudly if the tag cannot be recreated
+# Recovery steps are documented in docs/source/development.rst (Nightly builds)
+move-nightly-tag:
+  stage: publish
+  image: alpine:latest
+  needs:
+    - PyPI  # only move the tag after a fully successful release
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - |
+      set -eu
+
+      # delete the old tag; 404 means it does not exist (yet), e.g. after a retried DELETE
+      status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -X DELETE \
+        -H "PRIVATE-TOKEN: $API_TOKEN" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags/nightly")
+      echo "DELETE tag nightly: HTTP $status"
+      if [ "$status" != "204" ] && [ "$status" != "404" ]; then
+        echo "ERROR: could not delete tag nightly (HTTP $status)" >&2
+        exit 1
+      fi
+
+      # create the tag on the released commit
+      body=$(mktemp)
+      status=$(curl -sS --retry 3 -o "$body" -w '%{http_code}' -X POST \
+        -H "PRIVATE-TOKEN: $API_TOKEN" \
+        --data-urlencode "tag_name=nightly" \
+        --data-urlencode "ref=$CI_COMMIT_SHA" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags")
+      echo "POST tag nightly: HTTP $status"
+      cat "$body"; echo
+
+      if [ "$status" = "201" ]; then
+        echo "Tag nightly now points to $CI_COMMIT_SHA."
+      elif [ "$status" = "400" ] && grep -q 'already exists' "$body"; then
+        echo "NOTE: tag nightly already exists (e.g. a retried POST succeeded or a concurrent run created it)."
+      else
+        echo "ERROR: could not create tag nightly (HTTP $status)." >&2
+        echo "Recreate it from the latest v* tag as described in docs/source/development.rst (Nightly builds)." >&2
+        exit 1
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"  # after each release on main
+
+
 # ############################################################################################################################################################
 # ######################################################### .post ############################################################################################
 # ############################################################################################################################################################
