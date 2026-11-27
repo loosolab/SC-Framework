@@ -697,4 +697,4 @@ After the first release with this change, check that the schedule is still activ
 
 **Recovery:** if ``move-nightly-tag`` fails and ``nightly`` is missing, recreate it from the latest ``v*`` tag via Code → Tags → New tag. If two release pipelines on ``main`` ever run at the same time, verify under Code → Tags that ``nightly`` points at the latest release.
 
-The ``nightly`` badge in the README shows the status of the latest nightly pipeline.
+The ``nightly`` badge in the README and on the documentation start page shows the status of the latest nightly pipeline.
