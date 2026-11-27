@@ -61,3 +61,26 @@ build-pages-nightly:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
       allow_failure: false
+
+# Build the package and run the PyPI size check only (no upload, no changelog)
+build-package-nightly:
+  extends: build-package
+  needs: []  # do not wait on stages that contain the leftover jobs
+  script:
+    - python -m build --sdist --wheel  # build the package
+    # fail early if any dist file exceeds PyPI's 100 MB per-file upload limit (keep in sync with build-package)
+    - |
+      PYPI_LIMIT_MB=100
+      for f in dist/*; do
+        size_mb=$(du -m "$f" | cut -f1)
+        echo "$f: ${size_mb} MB"
+        if [ "$size_mb" -gt "$PYPI_LIMIT_MB" ]; then
+          echo "ERROR: $f (${size_mb} MB) exceeds PyPI upload limit of ${PYPI_LIMIT_MB} MB"
+          exit 1
+        fi
+      done
+  artifacts:
+    paths:
+      - dist/*
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_TAG == "nightly"  # nightly schedule on tag nightly
