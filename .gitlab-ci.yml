@@ -797,8 +797,8 @@ cleanup-orphan-tags:
       printf '%s\n' "${TAGS[@]}"
 
       for tag in "${TAGS[@]}"; do
-        if [[ $tag =~ $SEMVER_REGEX ]] || [[ $tag == "latest" ]] || [[ $tag == "dev" ]]; then
-          echo "Tag '$tag' follows semantic versioning or is 'latest'/'dev' and will be kept."
+        if [[ $tag =~ $SEMVER_REGEX ]] || [[ $tag == "latest" ]] || [[ $tag == "dev" ]] || [[ $tag == "nightly" ]]; then
+          echo "Tag '$tag' follows semantic versioning or is 'latest'/'dev'/'nightly' and will be kept."
         elif printf '%s\n' "${BRANCHES[@]}" | grep -qx "$tag"; then
           echo "Tag '$tag' matches a branch and will not be deleted."
         else
