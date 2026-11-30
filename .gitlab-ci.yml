@@ -19,7 +19,7 @@
 # 7. .post: This stage is used to delete orphan tags from the registry.
 #           It is used to delete tags that are not associated with a branch or a semantic version.
 #
-# A scheduled pipeline on the moving tag "nightly" re-tests the latest release (image rebuild, tests, notebooks, docs and package build; no uploads).
+# A scheduled pipeline on the moving tag "nightly" re-tests the latest release (image rebuild, tests, notebooks, docs and package build; no releases or package uploads).
 # The nightly jobs live in .gitlab/ci/nightly.yml, which is only included for scheduled pipelines.
 # The job "move-nightly-tag" moves the tag "nightly" to the latest commit on main after each release.
 

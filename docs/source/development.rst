@@ -678,7 +678,7 @@ Nightly builds
 
 A scheduled pipeline tests the latest release every night to catch breakage caused by changes in the dependencies. It runs on the git tag ``nightly``, which always points to the latest release.
 
-The nightly jobs live in ``.gitlab/ci/nightly.yml``, which ``.gitlab-ci.yml`` includes only for scheduled pipelines. Each job is an ``extends:`` variant of the regular job, so changes to the regular job carry over to its nightly variant.
+The nightly jobs live in ``.gitlab/ci/nightly.yml``, which ``.gitlab-ci.yml`` includes only for scheduled pipelines. Each job is an ``extends:`` variant of the regular job, so changes to the regular job carry over to its nightly variant. The exceptions are the scripts of the image and package builds, which are nightly-specific: the PyPI size check in ``build-package-nightly`` is a copy of the one in ``build-package`` and must be kept in sync by hand.
 
 - **What runs:** the Docker image is rebuilt and pushed as ``:nightly``, followed by the import and coverage tests, the RNA and ATAC notebooks, the documentation build and the package build (including the PyPI size check).
 - **What never runs:** uploads, releases, PyPI and pages. No image tag other than ``:nightly`` is pushed.
