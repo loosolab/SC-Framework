@@ -22,6 +22,10 @@ Welcome to the documentation of the single cell framework!
 .. image:: https://gitlab.gwdg.de/loosolab/software/sc_framework/badges/main/pipeline.svg?ignore_skipped=true
    :alt: Pipeline status
 
+.. image:: https://gitlab.gwdg.de/loosolab/software/sc_framework/badges/nightly/pipeline.svg?key_text=nightly
+   :target: https://gitlab.gwdg.de/loosolab/software/sc_framework/-/pipelines?ref=nightly
+   :alt: Nightly pipeline status
+
 .. image:: https://img.shields.io/badge/Software-green?label=FAIR
    :target: https://fairsoftwarechecklist.net/v0.2?f=31&a=32113&i=32311&r=133
    :alt: FAIR checklist
