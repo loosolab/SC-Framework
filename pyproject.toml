@@ -104,7 +104,6 @@ dependencies = [
         'ipympl>=0.8.2',  # to speed up installation 
         'apybiomart',
         'requests>=2.32.5',  # to speed up installation
-        'python-gitlab',
         'psutil',
         'deprecation',
         'pyyaml',

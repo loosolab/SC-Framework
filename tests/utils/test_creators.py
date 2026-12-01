@@ -2,57 +2,9 @@
 
 import sctoolbox.utils.creators as creator
 import pytest
-import deprecation
-from glob import glob
-from pathlib import Path
-from unittest.mock import patch, Mock
 
 
 # --------------------------- TESTS --------------------------------- #
-
-
-@deprecation.fail_if_not_removed
-def test_gitlab_download(tmp_path):
-    """Test gitlab download."""
-    def side_effect(search):
-
-        def repo_tree(path, ref):
-            return_value = [{'name': 'Notebook1.ipynb', 'type': 'blob', 'path': 'notebooks/Notebook1.ipynb'},
-                            {'name': 'FileX.py', 'type': 'blob', 'path': 'notebooks/FileX.py'}]
-            return return_value
-
-        mock2 = Mock()
-        mock2.name = search
-        mock2.repository_tree = repo_tree
-        return [mock2]
-
-    mock = Mock()
-    mock.projects.list = side_effect
-    out_path = tmp_path / "test_add_analysis"
-    out_path.mkdir()
-    result_file = out_path / "Notebook1.ipynb"
-    missing_file = out_path / "FileX.py"
-    with patch("sctoolbox.utils.creators.gitlab.Gitlab", return_value=mock), \
-            patch("sctoolbox.utils.creators.time.sleep"):
-        creator.gitlab_download("notebooks", file_regex=".*.ipynb", out_path=str(out_path))
-        assert result_file.is_file()
-        assert not missing_file.is_file()
-
-
-def test_setup_experiment(tmp_path):
-    """Test experiment setup function."""
-    dirs = ['raw', 'preprocessing', 'Analysis']
-    exp_path = str(tmp_path / "exp1")
-    creator.setup_experiment(exp_path, dirs=dirs)
-    f = glob(str(tmp_path / "exp1" / "*/"))
-    assert set([Path(file).name for file in f]) == set(dirs)
-
-
-@pytest.mark.parametrize("starts,regex", [(1, '[0]*[1-9]?[1-9].*.ipynb'), (5, '[0]*[1-9]?[5-9].*.ipynb'),
-                                          (10, '[0]*([1][0-9]|[2-9][0-9]).*.ipynb'), (21, '[0]*([2][1-9]|[3-9][0-9]).*.ipynb')])
-def test_build_notebooks_regex(starts, regex):
-    """Test build notebook regex function."""
-    assert creator.build_notebooks_regex(starts) == regex
 
 
 def test_add_analysis_FNF(tmp_path):
