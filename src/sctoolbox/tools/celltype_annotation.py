@@ -37,7 +37,7 @@ def add_cellxgene_annotation(adata: sc.AnnData, csv: str) -> None:
     """
 
     anno_table = pd.read_csv(csv, sep=",", comment='#')
-    anno_table.set_index("index", inplace=True)
+    anno_table = anno_table.set_index("index")
     anno_name = anno_table.columns[-1]
     adata.obs.loc[anno_table.index, anno_name] = anno_table[anno_name].astype('category')
 
@@ -94,7 +94,7 @@ def get_celltype_assignment(adata: sc.AnnData,
     # Get pseudobulk table
     table = utils.bioutils.pseudobulk_table(sub, clustering)
     table.index.name = "genes"
-    table.reset_index(inplace=True)
+    table = table.reset_index()
 
     table_long = table.melt(id_vars=["genes"], var_name=clustering)
     table_long.sort_values("value", ascending=False)

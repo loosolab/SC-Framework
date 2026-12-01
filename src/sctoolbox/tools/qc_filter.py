@@ -83,14 +83,14 @@ def calculate_qc_metrics(adata: sc.AnnData,
 
     # remove n_genes from metrics before recalculation
     to_remove = [col for col in adata.obs.columns if col in ["n_genes", "log1p_n_genes", "n_features", "log1p_n_features"]]
-    adata.obs.drop(columns=to_remove, inplace=True)
+    adata.obs = adata.obs.drop(columns=to_remove)
 
     # compute metrics
     sc.pp.calculate_qc_metrics(adata=adata, percent_top=percent_top, inplace=True, **kwargs)
 
     # Rename metrics
-    adata.obs.rename(columns={"n_genes_by_counts": "n_genes", "log1p_n_genes_by_counts": "log1p_n_genes",
-                              "n_features_by_counts": "n_features", "log1p_n_features_by_counts": "log1p_n_features"}, inplace=True)
+    adata.obs = adata.obs.rename(columns={"n_genes_by_counts": "n_genes", "log1p_n_genes_by_counts": "log1p_n_genes",
+                                          "n_features_by_counts": "n_features", "log1p_n_features_by_counts": "log1p_n_features"})
 
     # return modified anndata
     if not inplace:
@@ -230,7 +230,7 @@ def predict_cell_cycle(adata: sc.AnnData,  # noqa: C901
 
     # replace the index with gene symbols if necessary
     if gene_column:
-        sdata.var.set_index(gene_column, inplace=True)
+        sdata.var = sdata.var.set_index(gene_column)
         sdata.var.index = sdata.var.index.astype("string")
         sdata.var_names_make_unique()
 
@@ -576,7 +576,7 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
     df = pd.DataFrame().from_dict(assignment, orient="index")
     df.columns = ["predicted_sex"]
     if "predicted_sex" in adata.obs.columns:
-        adata.obs.drop(columns=["predicted_sex"], inplace=True)
+        adata.obs = adata.obs.drop(columns=["predicted_sex"])
     adata.obs = adata.obs.merge(df, left_on=groupby, right_index=True, how="left")
 
     # Plot overview if chosen
@@ -896,10 +896,10 @@ def thresholds_as_table(threshold_dict: dict[str, dict[Union[int, float, str], U
 
         # Remove group column if no thresholds had groups
         if df["Group"].isnull().sum() == df.shape[0]:
-            df.drop(columns="Group", inplace=True)
+            df = df.drop(columns="Group")
 
         # Remove duplicate rows
-        df.drop_duplicates(inplace=True)
+        df = df.drop_duplicates()
 
     # report
     if settings.report_dir and report:

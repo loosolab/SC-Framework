@@ -483,11 +483,9 @@ def cluster_comparison_data_frames(data_frame: pd.DataFrame,
     df_final["Cells_total"] = df_final.agg(lambda x: x["Cells_total"][0], axis=1)
 
     # Rename column with modality 2 clusters in heatmap data frame
-    df_heatmap.rename(columns={clustercols[1]: clusters_mod2},
-                      inplace=True)
+    df_heatmap = df_heatmap.rename(columns={clustercols[1]: clusters_mod2})
     # Fix column names in heatmap data frame
-    df_heatmap.rename(columns={df_heatmap.columns[0]: remove_suffix(df_heatmap.columns[0], "_cnts")},
-                      inplace=True)
+    df_heatmap = df_heatmap.rename(columns={df_heatmap.columns[0]: remove_suffix(df_heatmap.columns[0], "_cnts")})
 
     return df_heatmap, df_final, df_sankey
 

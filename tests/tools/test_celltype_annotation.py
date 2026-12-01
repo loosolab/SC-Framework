@@ -151,6 +151,17 @@ def test_run_scsa_no_cwd_residue_on_error(test_adata, monkeypatch, tmp_path):
     assert not Path(created[0]).exists()
 
 
+def test_get_celltype_assignment(test_adata):
+    """Test that each cluster is assigned a cell type and added to adata.obs."""
+    genes = test_adata.var.index.tolist()
+    marker_genes_dict = {"typeA": genes[:3], "typeB": genes[3:6]}
+
+    assignment = celltype_annotation.get_celltype_assignment(test_adata, "leiden_coarse", marker_genes_dict)
+
+    assert set(assignment) == set(test_adata.obs["leiden_coarse"].unique())
+    assert "celltype" in test_adata.obs.columns
+
+
 def test_add_cellxgene_annotation(adata_fun_scope, tmp_path):
     """Test if 'cellxgene' column is added to adata.obs."""
 

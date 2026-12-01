@@ -174,6 +174,18 @@ def norm_dist():
 # --------------------------- TESTS --------------------------------- #
 
 
+def test_calculate_qc_metrics(adata):
+    """Test that QC metrics are renamed in the caller's adata.obs."""
+    adata.obs["n_genes"] = 0  # outdated metric is replaced
+
+    out = qc.calculate_qc_metrics(adata, inplace=True)
+
+    assert out is None
+    assert "n_genes" in adata.obs.columns
+    assert "n_genes_by_counts" not in adata.obs.columns
+    assert adata.obs["n_genes"].sum() > 0
+
+
 @pytest.mark.parametrize("groupby,threads", [(None, 1), ("sample", 1), ("sample", 4)])
 def test_estimate_doublets(adata, groupby, threads):
     """Test whether 'doublet_score' was added to adata.obs."""
@@ -519,6 +531,15 @@ def test_predict_cell_cycle_from_list(adata, s_list, g2m_list):
 
     assert out is None
     assert all(c in adata.obs.columns for c in expected_columns)
+
+
+def test_predict_cell_cycle_gene_column(adata):
+    """Test cell cycle prediction with gene symbols from a .var column."""
+    genes = adata.var["gene"].tolist()
+
+    out = qc.predict_cell_cycle(adata, species=None, s_genes=genes[:3], g2m_genes=genes[3:6], gene_column="gene", plot=False, inplace=False)
+
+    assert all(c in out.obs.columns for c in ["S_score", "G2M_score", "phase"])
 
 
 def test_predict_cell_cycle_invalid_species(adata):

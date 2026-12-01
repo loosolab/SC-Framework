@@ -4048,7 +4048,7 @@ def plot_palantir_results(
             plt.show()
     finally:
         # The probability columns are a plotting detail; never leave them behind.
-        adata.obs.drop(columns=fate_columns, inplace=True)
+        adata.obs = adata.obs.drop(columns=fate_columns)
 
     return axes
 
