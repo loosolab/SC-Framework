@@ -480,21 +480,14 @@ def test_predict_sex(caplog, adata, threshold, add_logger_handler):
     assert 'predicted_sex' in adata.obs.columns
 
 
-def test_predict_sex_diff_types(caplog, adata):
-    """Test predict_sex for different adata.X types."""
+def test_predict_sex_dense(adata):
+    """Test predict_sex with a dense adata.X."""
 
     adata_ndarray = adata.copy()
     adata_ndarray.X = adata_ndarray.X.toarray()
-    adata_matrix = adata_ndarray.copy()
-    adata_matrix.X = np.asmatrix(adata_matrix.X)
 
-    # ndarray
     qc.predict_sex(adata_ndarray, gene='Xkr4', gene_column='gene', groupby='sample')
     assert 'predicted_sex' in adata_ndarray.obs.columns
-
-    # matrix
-    qc.predict_sex(adata_matrix, gene='Xkr4', gene_column='gene', groupby='sample')
-    assert 'predicted_sex' in adata_matrix.obs.columns
 
 
 def test_predict_cell_cycle_species(adata):

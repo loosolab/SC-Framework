@@ -60,10 +60,12 @@ def bed():
 
 
 @pytest.mark.parametrize("out", [None, 'tmp'])
-def test_convert_gtf_to_bed(tmpdir, gtf, out):
+def test_convert_gtf_to_bed(tmpdir, gtf, out, monkeypatch):
     """Test _convert_gtf_to_bed success."""
     if out:
         out = str(tmpdir)
+    else:
+        monkeypatch.chdir(tmpdir)  # out=None writes into cwd
 
     sorted_bed, temp = tl.calc_overlap_fc._convert_gtf_to_bed(gtf, out=out)
     name = gtf + "_sorted.bed"

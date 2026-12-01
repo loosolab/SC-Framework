@@ -3,6 +3,7 @@
 import pytest
 import scanpy as sc
 import numpy as np
+import matplotlib.pyplot as plt
 import os
 import tempfile
 import filelock
@@ -19,6 +20,17 @@ ATAC_DATA_DIR = os.path.join(DATA_DIR, 'atac')
 
 
 # ------------------------------ FIXTURES --------------------------------- #
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    """Close all Matplotlib figures after each test.
+
+    Plotting functions return their figures and leave them registered with
+    pyplot, so without this they pile up across the test session.
+    """
+    yield
+    plt.close("all")
 
 
 @pytest.fixture
