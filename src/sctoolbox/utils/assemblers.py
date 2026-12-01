@@ -4,6 +4,7 @@ import scanpy as sc
 import pandas as pd
 import os
 import glob
+import inspect
 from pathlib import Path
 from scipy import sparse
 from scipy.io import mmread
@@ -185,9 +186,11 @@ def from_single_starsolo(path: str,
 
     # Add in velocity information
     logger.info("Adding velocity information from spliced/unspliced/ambiguous")
-    spliced = sparse.csr_matrix(mmread(spliced_f).transpose())
-    unspliced = sparse.csr_matrix(mmread(unspliced_f).transpose())
-    ambiguous = sparse.csr_matrix(mmread(ambiguous_f).transpose())
+    # `spmatrix` exists from scipy 1.15 (needs Python >= 3.10); older scipy returns an spmatrix anyway
+    mmread_kwargs = {"spmatrix": False} if "spmatrix" in inspect.signature(mmread).parameters else {}
+    spliced = sparse.csr_matrix(mmread(spliced_f, **mmread_kwargs).transpose())
+    unspliced = sparse.csr_matrix(mmread(unspliced_f, **mmread_kwargs).transpose())
+    ambiguous = sparse.csr_matrix(mmread(ambiguous_f, **mmread_kwargs).transpose())
 
     adata.layers["spliced"] = spliced
     adata.layers["unspliced"] = unspliced
