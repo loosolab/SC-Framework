@@ -289,7 +289,7 @@ def test_compare_embeddings(request, adata, embedding, var_list):
     adata_cp = adata.copy()
 
     # check that function can deal with missing vars
-    adata_cp.obs.drop(columns=["condition"], inplace=True)
+    adata_cp.obs = adata_cp.obs.drop(columns=["condition"])
 
     adata_list = [adata, adata_cp]
     if var_list == "list":

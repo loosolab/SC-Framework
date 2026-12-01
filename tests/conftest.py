@@ -321,7 +321,7 @@ def adata_atac_invalid(adata_atac):
     adata = adata_atac.copy()
     adata.var.iloc[0, 1] = 500  # start
     adata.var.iloc[0, 2] = 100  # end
-    adata.var.reset_index(inplace=True, drop=True)  # remove chromosome-start-end index
+    adata.var = adata.var.reset_index(drop=True)  # remove chromosome-start-end index
     return adata
 
 
@@ -337,7 +337,7 @@ def adata_atac_stop(adata_atac):
         ATAC-seq AnnData object whose var columns are ['chr', 'start', 'stop'].
     """
     adata = adata_atac.copy()
-    adata.var.rename(columns={"end": "stop"}, inplace=True)
+    adata.var = adata.var.rename(columns={"end": "stop"})
     return adata
 
 

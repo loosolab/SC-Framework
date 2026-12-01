@@ -209,7 +209,7 @@ def test_sort_bed(unsorted_fragments, tmp_path):
 #     assert name_col in out_adata.var.columns
 
 #     # ids as column
-#     new_adata.var.reset_index(inplace=True)
+#     new_adata.var = new_adata.var.reset_index()
 #     out_adata = utils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=False)
 #     assert name_col in out_adata.var.columns
 
