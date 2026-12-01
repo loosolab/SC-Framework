@@ -11,7 +11,6 @@ import scanpy as sc
 from gseapy import enrichment_map
 import networkx as nx
 import numpy as np
-import warnings
 
 from beartype import beartype
 from beartype.typing import Optional, Any, Literal, Tuple
@@ -243,15 +242,11 @@ def gsea_network(adata: sc.AnnData,
     check_columns(term_table, columns=[score_col, clust_col, sig_col])
 
     logger.info("Calculate enrichment map...")
-    with warnings.catch_warnings():
-        # hide future warnings until gseapy fixes them
-        warnings.filterwarnings(action='ignore', message=".*Series.replace.*|.*chained assignment.*")
-
-        # Get cluster with enrichted pathways after filtering
-        nodes, _ = enrichment_map(term_table, column=sig_col, cutoff=cutoff)
-        min_NES, max_NES = min(list(nodes[score_col])), max(list(nodes[score_col]))
-        node_count = nodes.Cluster.value_counts()
-        valid_cluster = list(node_count[node_count > 1].index)
+    # Get cluster with enrichted pathways after filtering
+    nodes, _ = enrichment_map(term_table, column=sig_col, cutoff=cutoff)
+    min_NES, max_NES = min(list(nodes[score_col])), max(list(nodes[score_col]))
+    node_count = nodes.Cluster.value_counts()
+    valid_cluster = list(node_count[node_count > 1].index)
 
     if len(valid_cluster) == 0:
         msg = "No cluster with enrichted pathways found."
@@ -275,12 +270,8 @@ def gsea_network(adata: sc.AnnData,
         # Create cluster subset
         tmp = term_table[term_table[clust_col] == cluster]
 
-        with warnings.catch_warnings():
-            # hide future warnings until gseapy fixes them
-            warnings.filterwarnings(action='ignore', message=".*Series.replace.*|.*chained assignment.*")
-
-            # Calculate enrichment map
-            nodes, edges = enrichment_map(tmp, column=sig_col, cutoff=cutoff)
+        # Calculate enrichment map
+        nodes, edges = enrichment_map(tmp, column=sig_col, cutoff=cutoff)
 
         # build graph
         G = nx.from_pandas_edgelist(edges,

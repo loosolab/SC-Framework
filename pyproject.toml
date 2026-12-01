@@ -274,17 +274,13 @@ testpaths = [
 # ignore and no global `error`. Grouped by source.
 # Periodically check if they are resolved.
 filterwarnings = [
-    # muon: deprecated `__version__` access FutureWarning
-    "ignore::FutureWarning:muon._core.preproc",
     # scanpy: invalid value encountered in log2 RuntimeWarning when ranking genes
     # on the tiny test data
     "ignore::RuntimeWarning:scanpy.tools._rank_genes_groups",
     # seaborn: deprecated `vert: bool` parameter PendingDeprecationWarning
     "ignore::PendingDeprecationWarning:seaborn.categorical",
-    # mizani: deprecated numpy timedelta "generic" unit DeprecationWarning
-    "ignore::DeprecationWarning:mizani._datetime.utils",
     # stdlib multiprocessing: fork()-in-multithreaded-process DeprecationWarning
-    # raised by scanpy's parallel UMAP parameter search
+    # raised by fork-based process pools (e.g. UMAP parameter search, BAM splitting)
     "ignore::DeprecationWarning:multiprocessing.popen_fork",
 ]
 

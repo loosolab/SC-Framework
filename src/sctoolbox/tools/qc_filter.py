@@ -339,8 +339,9 @@ def estimate_doublets(adata: sc.AnnData,  # noqa: C901
                 results = [job.get() for job in jobs]
         else:
             results = []
-            for i, sub in enumerate([adata[adata.obs[groupby] == group] for group in all_groups]):
+            for i, group in enumerate(all_groups):
                 logger.info("Scrublet per group: {}/{}".format(i + 1, len(all_groups)))
+                sub = adata[adata.obs[groupby] == group].copy()  # scrublet writes to .obs; a view would warn
                 res = _run_scrublet(sub, use_native=use_native, threshold=threshold, verbose=False, **kwargs)
                 results.append(res)
 
@@ -362,13 +363,9 @@ def estimate_doublets(adata: sc.AnnData,  # noqa: C901
         obs_table, uns_dict = _run_scrublet(adata, threshold=threshold, **kwargs)
 
     # Save scores to object
-    # ignore ImplicitModificationWarning
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-
-        adata.obs["doublet_score"] = obs_table["doublet_score"]
-        adata.obs["predicted_doublet"] = obs_table["predicted_doublet"]
-        adata.uns["scrublet"] = uns_dict
+    adata.obs["doublet_score"] = obs_table["doublet_score"]
+    adata.obs["predicted_doublet"] = obs_table["predicted_doublet"]
+    adata.uns["scrublet"] = uns_dict
 
     if fill_na:
         adata.obs[["doublet_score", "predicted_doublet"]] = (
@@ -400,7 +397,7 @@ def _run_scrublet(adata: sc.AnnData,
                   threshold: Optional[float] = None,
                   **kwargs: Any) -> Tuple[pd.DataFrame, dict[str, Union[np.ndarray, float, dict[str, float]]]]:
     """
-    Thread-safe wrapper for running scrublet, which also takes care of catching any warnings.
+    Thread-safe wrapper for running scrublet.
 
     Parameters
     ----------
@@ -419,27 +416,23 @@ def _run_scrublet(adata: sc.AnnData,
         Tuple containing .obs and .uns["scrublet"] of the adata object after scrublet.
     """
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=UserWarning, message="Received a view of an AnnData*")
-        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, message="Trying to modify attribute `.obs`*")  # because adata is a view
+    if use_native:
+        # Run scrublet with native implementation
+        X = adata.X
+        scrub = scr.Scrublet(X)
+        doublet_scores, predicted_doublets = scrub.scrub_doublets()
 
-        if use_native:
-            # Run scrublet with native implementation
-            X = adata.X
-            scrub = scr.Scrublet(X)
-            doublet_scores, predicted_doublets = scrub.scrub_doublets()
+        # Apply manual threshold
+        if threshold:
+            predicted_doublets = scrub.call_doublets(threshold=threshold)
 
-            # Apply manual threshold
-            if threshold:
-                predicted_doublets = scrub.call_doublets(threshold=threshold)
+        adata.obs["doublet_score"] = doublet_scores
+        adata.obs["predicted_doublet"] = predicted_doublets
 
-            adata.obs["doublet_score"] = doublet_scores
-            adata.obs["predicted_doublet"] = predicted_doublets
+        adata.uns['scrublet'] = {"doublet_scores_sim": scrub.doublet_scores_sim_}
 
-            adata.uns['scrublet'] = {"doublet_scores_sim": scrub.doublet_scores_sim_}
-
-        else:
-            sc.pp.scrublet(adata, copy=False, threshold=threshold, **kwargs)
+    else:
+        sc.pp.scrublet(adata, copy=False, threshold=threshold, **kwargs)
 
     return (adata.obs, adata.uns["scrublet"])
 
@@ -1629,10 +1622,6 @@ def denoise_data(adata: sc.AnnData,
     elif overwrite and previous_filter:
         logger.warning("Applying denoising on top of previous denoising.")
 
-    import warnings
-    warnings.filterwarnings("ignore", category=FutureWarning)
-    warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning)
-
     FEATURES = {
         'Gene Expression': 'mRNA',
         'Peaks': 'ATAC',
@@ -1657,14 +1646,18 @@ def denoise_data(adata: sc.AnnData,
 
     logger.info('Setting up adata...')
     start_time = time.time()
-    scar.setup_anndata(
-        adata=adata,
-        raw_adata=adata_raw,
-        prob=prob,
-        kneeplot=True,
-        feature_type=feature_type,
-        verbose=verbose
-    )
+    with warnings.catch_warnings():
+        # scar-internal: modifies its own raw_adata subset view and passes seaborn's deprecated `ci`
+        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, module=r"scar\.")
+        warnings.filterwarnings("ignore", category=FutureWarning, module=r"scar\.")
+        scar.setup_anndata(
+            adata=adata,
+            raw_adata=adata_raw,
+            prob=prob,
+            kneeplot=True,
+            feature_type=feature_type,
+            verbose=verbose
+        )
 
     _save_figure(save)
 

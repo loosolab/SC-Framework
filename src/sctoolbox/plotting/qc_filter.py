@@ -1195,7 +1195,8 @@ def upset_plot_filter_impacts(adata: sc.AnnData,
     with warnings.catch_warnings(), _upsetplot_nan_safe_colours():
         # TODO remove warnings when this is merged https://github.com/jnothman/UpSetPlot/pull/278
         # TODO remove _upsetplot_nan_safe_colours() when this is fixed https://github.com/jnothman/UpSetPlot/issues/303
-        warnings.filterwarnings("ignore", message="A value is trying to be set on a copy of a DataFrame or Series through chained assignment using an inplace method.")
+        # message reworded in pandas 3 ("is being set", ChainedAssignmentError)
+        warnings.filterwarnings("ignore", message="A value is (trying to be|being) set on a copy of a DataFrame or Series through chained assignment using an inplace method", module=r"upsetplot\.")
 
         # plot the UpSet Plot
         plot_result = upsetplot.plot(combinations_df['counts'], totals_plot_elements=0)

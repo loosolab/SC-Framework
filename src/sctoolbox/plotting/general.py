@@ -589,13 +589,10 @@ def boxplot(dt: pd.DataFrame,
         # TODO: check if ax is an ax object
         pass
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=FutureWarning, message="iteritems is deprecated*")
-
-        dt_melt = dt.melt()
-        ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
-        ax.set_xlabel("")
-        ax.set_ylabel("")
+    dt_melt = dt.melt()
+    ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
+    ax.set_xlabel("")
+    ax.set_ylabel("")
 
     if show_median:
         # From:

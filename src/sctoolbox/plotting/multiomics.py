@@ -4,7 +4,6 @@ import muon as mu
 import pandas as pd
 import numpy as np
 from pathlib import Path
-import warnings
 import math
 import scanpy as sc
 
@@ -427,16 +426,12 @@ def visualize_modality_grid(mdata: mu.MuData,
 
             # Plot embedding scatter
             ax = axes[row_i, col_i]
-            # Suppress warnings
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", category=UserWarning)
-
-                mu.pl.embedding(mdata_copy, embedding, color=[f"{best_match}:cells color"],
-                                palette={"shared": "purple",
-                                         f"{modality_1}:{mod1_cluster}": "darksalmon",
-                                         f"{modality_2}:{mod2_cluster}": "skyblue",
-                                         "No assignment": "lightgrey"},
-                                ax=ax, show=False)
+            mu.pl.embedding(mdata_copy, embedding, color=[f"{best_match}:cells color"],
+                            palette={"shared": "purple",
+                                     f"{modality_1}:{mod1_cluster}": "darksalmon",
+                                     f"{modality_2}:{mod2_cluster}": "skyblue",
+                                     "No assignment": "lightgrey"},
+                            ax=ax, show=False)
 
             # Remove plotting column from mudata
             mdata_copy.obs = mdata_copy.obs.drop(labels=f"{best_match}:cells color", axis=1)

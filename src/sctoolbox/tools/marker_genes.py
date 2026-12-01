@@ -8,8 +8,6 @@ import pandas as pd
 import numpy as np
 import scanpy as sc
 import itertools
-import warnings
-import anndata
 from pathlib import Path
 import matplotlib.pyplot as plt
 import deprecation
@@ -360,11 +358,7 @@ def run_rank_genes(adata: sc.AnnData,
         raise ValueError(f"Argument `variable={variable}` is not a valid column in `adata.var`.")
 
     if adata.obs[groupby].dtype.name != "category":
-        # adata may be passed as a view; this intended in-place cast otherwise
-        # triggers anndata's ImplicitModificationWarning
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-            adata.obs[groupby] = adata.obs[groupby].astype("category")
+        adata.obs[groupby] = adata.obs[groupby].astype("category")
 
     if "log1p" in adata.uns:
         adata.uns['log1p']['base'] = None  # hack for scanpy error; see https://github.com/scverse/scanpy/issues/2239#issuecomment-1104178881
@@ -384,14 +378,11 @@ def run_rank_genes(adata: sc.AnnData,
         # set the variable as index
         adata_copy.var = adata_copy.var.set_index(variable)
 
-    # Catch ImplicitModificationWarning from scanpy
     params = {'method': 't-test',  # prevents warning message "Default of the method has been changed to 't-test' from 't-test_overestim_var'"
               'key_added': f'rank_genes_{groupby}'}  # set default key_added
     params.update(kwargs)
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, message="Trying to modify attribute.*")
-        sc.tl.rank_genes_groups(adata_copy, groupby=groupby, **params)
+    sc.tl.rank_genes_groups(adata_copy, groupby=groupby, **params)
 
     if variable is not None:
         # internally track the alternative index
@@ -405,12 +396,9 @@ def run_rank_genes(adata: sc.AnnData,
                                    key_added=f"{params['key_added']}_filtered"
                                    )
 
-    # ignore ImplicitModificationWarning
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-        # add the results to the original adata
-        adata.uns[params["key_added"]] = adata_copy.uns[params["key_added"]]
-        adata.uns[f"{params['key_added']}_filtered"] = adata_copy.uns[f"{params['key_added']}_filtered"]
+    # add the results to the original adata
+    adata.uns[params["key_added"]] = adata_copy.uns[params["key_added"]]
+    adata.uns[f"{params['key_added']}_filtered"] = adata_copy.uns[f"{params['key_added']}_filtered"]
 
 
 @deco.log_anndata
@@ -475,7 +463,7 @@ def pairwise_rank_genes(adata: sc.AnnData,
         logger.info(f"Calculating rank genes for contrast: {contrast}")
 
         # Get adata for contrast
-        adata_sub = adata[adata.obs[groupby].isin(contrast)]   # subset to contrast
+        adata_sub = adata[adata.obs[groupby].isin(contrast)].copy()  # subset to contrast; run_rank_genes writes to it
 
         # Run rank_genes_groups
         run_rank_genes(adata_sub, groupby=groupby, **kwargs)

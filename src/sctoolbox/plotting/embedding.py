@@ -21,8 +21,6 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 import plotly as po
 import plotly.graph_objects as go
 
-from numba import errors as numba_errors
-
 from beartype import beartype
 from beartype.typing import Literal, Tuple, Optional, Union, Any, List, Annotated, Callable
 from beartype.vale import Is
@@ -1082,8 +1080,8 @@ def _search_dim_red_parameters(adata: sc.AnnData,  # noqa: C901
 
     # Calculate umap/tsne for each combination of spread/dist
     with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=numba_errors.NumbaDeprecationWarning)  # numba warning for 0.59.0 (only for UMAP)
-        warnings.filterwarnings("ignore", category=UserWarning, message="In previous versions of scanpy, calling tsne with n_jobs > 1 would use MulticoreTSNE.")
+        # scanpy emits this notice for every tsne call with n_jobs != 1 (the backticks were added in newer scanpy)
+        warnings.filterwarnings("ignore", category=UserWarning, message="In previous versions of scanpy, calling tsne with `?n_jobs`? > 1 would use MulticoreTSNE")
 
         if run_parallel:
             pool = mp.Pool(threads)
@@ -1139,9 +1137,7 @@ def _search_dim_red_parameters(adata: sc.AnnData,  # noqa: C901
             else:
                 legend_loc = "none"
 
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", category=UserWarning, message="No data for colormapping provided via 'c'*")
-                sc.pl.embedding(adata, basis="X_" + method, color=color, title='', legend_loc=legend_loc, show=False, ax=axes[i, j])
+            sc.pl.embedding(adata, basis="X_" + method, color=color, title='', legend_loc=legend_loc, show=False, ax=axes[i, j])
 
             if j == 0:
                 axes[i, j].set_ylabel(f"{range_2[0].rsplit('_', 1)[0]}: {r2_param}", fontsize=14)
@@ -1243,18 +1239,13 @@ def plot_group_embeddings(adata: sc.AnnData,
         else:
             color = groupby
 
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=FutureWarning, message="Categorical.replace is deprecated")
-            warnings.filterwarnings("ignore", category=FutureWarning, message="In a future version of pandas")
-            warnings.filterwarnings("ignore", category=UserWarning, message="No data for colormapping provided via 'c'*")
-
-            # Plot individual embedding
-            if embedding == "umap":
-                sc.pl.umap(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
-            elif embedding == "tsne":
-                sc.pl.tsne(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
-            elif embedding == "pca":
-                sc.pl.pca(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
+        # Plot individual embedding
+        if embedding == "umap":
+            sc.pl.umap(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
+        elif embedding == "tsne":
+            sc.pl.tsne(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
+        elif embedding == "pca":
+            sc.pl.pca(adata, color=color, groups=group, ax=ax, show=False, legend_loc=None, **kwargs)
 
         ax.set_title(group)
 
@@ -1848,17 +1839,14 @@ def anndata_overview(adatas: dict[str, sc.AnnData],  # noqa: C901
                     LISI_axes.append(ax)
 
                 else:
-                    with warnings.catch_warnings():
-                        warnings.filterwarnings("ignore", category=UserWarning, message="No data for colormapping provided via 'c'*")
+                    if plot_type == "UMAP":
+                        sc.pl.umap(adata, ax=ax, **embedding_kwargs)
 
-                        if plot_type == "UMAP":
-                            sc.pl.umap(adata, ax=ax, **embedding_kwargs)
+                    elif plot_type == "tSNE":
+                        sc.pl.tsne(adata, ax=ax, **embedding_kwargs)
 
-                        elif plot_type == "tSNE":
-                            sc.pl.tsne(adata, ax=ax, **embedding_kwargs)
-
-                        elif plot_type == "PCA":
-                            sc.pl.pca(adata, ax=ax, **embedding_kwargs)
+                    elif plot_type == "PCA":
+                        sc.pl.pca(adata, ax=ax, **embedding_kwargs)
 
                 # Set title for the legend (for categorical color)
                 if hasattr(ax, "legend_") and ax.legend_ is not None:
