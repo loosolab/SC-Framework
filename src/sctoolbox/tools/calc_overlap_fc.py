@@ -192,17 +192,15 @@ def fc_fragments_in_regions(adata: sc.AnnData,  # noqa: C901
     counts_all = pd.DataFrame(count_fragments_per_cell(fragments_df, barcode_col='barcode', frag_count='count'))  # count fragments per cell in all
 
     # merge counts
-    merged_df = counts_ov.join(counts_all, how='outer', lsuffix='_ov', rsuffix='_all')  # merge outer to keep all cells
+    merged_df = counts_ov.merge(counts_all, how='outer', left_index=True, right_index=True, suffixes=('_ov', '_all'))  # merge outer to keep all cells
 
     # calculate fold change
     logger.info('Calculating fold change...')
     column_name = f'fold_change_{regions_name}_fragments'  # name of the new column
     merged_df[column_name] = merged_df['count_ov'] / merged_df['count_all']  # calculate fold change (Maybe better to use log2 fold change?)
 
-    # fill NaN with 0 as NaN means no fragments in that cell (opt in to the
-    # future no-silent-downcasting behaviour to avoid the pandas FutureWarning)
-    with pd.option_context("future.no_silent_downcasting", True):
-        merged_df = merged_df.fillna(0).infer_objects(copy=False)
+    # fill NaN with 0 as NaN means no fragments in that cell
+    merged_df = merged_df.fillna(0).infer_objects()
 
     # add to adata.obs
     logger.info('Adding results to adata object...')
