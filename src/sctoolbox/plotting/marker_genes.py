@@ -438,7 +438,7 @@ def group_expression_boxplot(adata: sc.AnnData,
         # Normalize to 0-1 across groups (per gene)
         scaler = MinMaxScaler()
         gene_table = gene_table.T
-        gene_table[gene_table.columns] = scaler.fit_transform(gene_table[gene_table.columns])
+        gene_table = pd.DataFrame(scaler.fit_transform(gene_table), index=gene_table.index, columns=gene_table.columns)
         y_label = y_label if y_label is not None else "Normalized expression"
     else:
         gene_table = gene_table.T

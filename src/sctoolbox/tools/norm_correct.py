@@ -532,7 +532,7 @@ def batch_correction(adata: sc.AnnData,  # noqa: C901
         # scanorama expect the batch key in a sorted format
         # therefore anndata.obs should be sorted based on batch column before this method.
         original_order = adata.obs.index
-        adata = adata[adata.obs[batch_key].argsort()]  # sort the whole adata to make sure obs is the same order as matrix
+        adata = adata[adata.obs[batch_key].argsort()].copy()  # sort the whole adata to make sure obs is the same order as matrix
 
         # to avoid annoy issues
         if "approx" not in kwargs:
@@ -547,7 +547,7 @@ def batch_correction(adata: sc.AnnData,  # noqa: C901
         dim_red.dim_red(anndata=adata, inplace=True, method=None, subset=None, **{k: v for k, v in dim_red_kwargs.items() if k != "subset"})
 
         # sort the adata back to the original order
-        adata = adata[original_order]
+        adata = adata[original_order].copy()
 
     elif method == "combat":
         is_sparse = sparse.issparse(adata.X)
