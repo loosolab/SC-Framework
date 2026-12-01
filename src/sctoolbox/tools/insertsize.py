@@ -162,7 +162,7 @@ def _insertsize_from_bam(bam: str,  # noqa: C901
     import pysam
 
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 

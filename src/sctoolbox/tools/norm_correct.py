@@ -746,7 +746,7 @@ def wrap_batch_evaluation(adatas: dict[str, sc.AnnData],  # noqa: C901
         threads = settings.get_threads()
 
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 

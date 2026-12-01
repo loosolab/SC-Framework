@@ -138,7 +138,7 @@ def subset_bam(bam_in: str,
     # check then load modules
     utils.checker.check_module("tqdm")
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
     utils.checker.check_module("pysam")
@@ -264,7 +264,7 @@ def split_bam_clusters(adata: sc.AnnData,  # noqa: C901
     # then load modules
     utils.checker.check_module("tqdm")
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 
@@ -558,7 +558,7 @@ def _monitor_progress(progress_queue: Any,  # noqa: C901
         utils.checker.check_type(jobs, "writer_jobs", ApplyResult)
 
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 
