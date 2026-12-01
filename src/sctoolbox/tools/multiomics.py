@@ -417,7 +417,9 @@ def cluster_comparison_data_frames(data_frame: pd.DataFrame,
     1. One that can be used to generate the heatmap for visualization.
     2. One for display of cluster comparison between modalities.
     3. One that can be used to generate the sankey diagram.
+
     The second matrix shows per column:
+
         - Cluster name from modality one as index.
         - Number of cells total assigned to modality 1 cluster.
         - A dictionary showing how many of the cells in modality 1 cluster have been assigned to each modality 2 cluster.

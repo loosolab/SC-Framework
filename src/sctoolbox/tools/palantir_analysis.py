@@ -1870,6 +1870,7 @@ def plot_branch_gene_programs(  # noqa: C901
     these programs, and returns a structured result dictionary.
 
     The workflow includes:
+
     - filtering non-informative genes with flat trends
     - ranking genes by dynamic range, variance, or a union of both
     - clustering selected genes with Palantir
@@ -1927,6 +1928,7 @@ def plot_branch_gene_programs(  # noqa: C901
         Mapping ``branch -> results``.
 
         Each branch result contains:
+
         - ``selected_genes``: selected dynamic genes
         - ``trend_clusters``: gene-to-cluster assignment
         - ``centroid_z``: z-scored centroid trends per cluster
