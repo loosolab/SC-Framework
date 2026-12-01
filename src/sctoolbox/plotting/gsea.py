@@ -296,7 +296,7 @@ def gsea_network(adata: sc.AnnData,
                 G.add_node(j)
                 # Move node without any edges to end of Dataframe to correct order
                 nodes.loc[len(nodes)] = nodes.iloc[j, :]
-                nodes.drop(j, inplace=True)
+                nodes = nodes.drop(j)
                 nodes.index = range(len(nodes))
 
         # init node coordinates
@@ -459,7 +459,7 @@ def cluster_dotplot(adata: sc.AnnData,
         # Get top X and bottom X pathways in enrichment table
         tmp = pd.concat([tmp.nlargest(top_up, score_col), tmp.nsmallest(top_down, score_col)])
         # Sort based on score_col
-        tmp.sort_values(score_col, inplace=True, ascending=False)
+        tmp = tmp.sort_values(score_col, ascending=False)
         # Check if table not empty after filtering, otherwise continue with next cluster
         if tmp.empty:
             logger.info(f"No enrichted pathways of cluster {c} found with cutoff set to {cutoff}")

@@ -5,6 +5,7 @@ import scanpy as sc
 import scipy
 import os
 import numpy as np
+import pandas as pd
 
 import sctoolbox.utils.adata as utils
 
@@ -251,6 +252,21 @@ def test_save_h5ad_colors_not_color_like(adata, key, value, caplog, tmp_path, ad
     assert len(warnings) == 1 and key in warnings[0].message
 
 
+def test_save_h5ad_replace_slash(adata, tmp_path):
+    """Test if '/' in DataFrame column names is replaced on the caller's adata."""
+    path = str(tmp_path / "test.h5ad")
+
+    adata = adata.copy()  # copy to avoid overwriting the adata (side-effects)
+    adata.obs["a/b"] = 1
+    adata.uns["nested"] = {"table": pd.DataFrame({"a/b": [1, 2]})}
+
+    utils.save_h5ad(adata, path)
+
+    # save_h5ad replaces in place, so the caller's obs and the DataFrame nested in uns are renamed
+    assert "a|b" in adata.obs.columns and "a/b" not in adata.obs.columns
+    assert list(adata.uns["nested"]["table"].columns) == ["a|b"]
+
+
 @pytest.fixture(scope="session")
 def adata_icxg():
     """Load and returns an cellxgene incompatible anndata object.
@@ -408,6 +424,24 @@ def test_prepare_cellxgene_emb(adata_icxg, inplace, keep_obsm):
             assert len(out.var.columns) == 1
             assert len(adata.obs.columns) > 1
             assert len(adata.var.columns) > 1
+
+
+def test_prepare_cellxgene_rename_inplace(adata_icxg):
+    """Test if rename_obs and rename_var change the caller's adata with inplace=True."""
+    adata = adata_icxg.copy()
+    obs_names = list(adata.obs.columns)
+    var_names = list(adata.var.columns)
+
+    out = utils.prepare_for_cellxgene(
+        adata,
+        rename_obs={e: e.upper() for e in obs_names},
+        rename_var={e: e.upper() for e in var_names},
+        inplace=True
+    )
+
+    assert out is None
+    assert list(adata.obs.columns) == [e.upper() for e in obs_names]
+    assert list(adata.var.columns) == [e.upper() for e in var_names]
 
 
 def test_prepare_cellxgene_delete(adata2):

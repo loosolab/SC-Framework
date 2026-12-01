@@ -345,8 +345,8 @@ def convert_id(adata: sc.AnnData,
         right_index=True,
         how="left"
     )
-    new_var["Gene name"].fillna('', inplace=True)
-    new_var.rename(columns={"Gene name": name_col}, inplace=True)
+    new_var["Gene name"] = new_var["Gene name"].fillna('')
+    new_var = new_var.rename(columns={"Gene name": name_col})
 
     adata.var = new_var
 
@@ -682,7 +682,7 @@ def peaks_to_bins(adata: sc.AnnData,
     var[id_col] = np.arange(adata.var.shape[0])
 
     # format chromosome, start, end columns for binning
-    var.rename(columns={k: v for v, k in var_map.items()}, inplace=True)
+    var = var.rename(columns={k: v for v, k in var_map.items()})
 
     missing_names = [n for n in ["Chromosome", "Start", "End"] if n not in var.columns]
     if missing_names:
@@ -692,7 +692,7 @@ def peaks_to_bins(adata: sc.AnnData,
     # prepare chromosome sizes
     if isinstance(chromsizes, str):
         chrom_lengths = pd.read_csv(chromsizes, **chrom_kwargs)
-        chrom_lengths.set_index(chrom_lengths.columns[0], inplace=True)
+        chrom_lengths = chrom_lengths.set_index(chrom_lengths.columns[0])
     else:
         chrom_lengths = pd.DataFrame.from_dict(chromsizes, orient="index")
 

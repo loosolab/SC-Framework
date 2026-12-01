@@ -179,7 +179,7 @@ def visualize_cluster_comparison(mdata: mu.MuData,  # noqa: C901
     plt.tight_layout(rect=[0, 0, 1, 0.98])
 
     # Remove temporary clustering columns
-    mdata.obs.drop(columns=[f"{modality_1}:tmp_cluster_names", f"{modality_2}:tmp_cluster_names"], inplace=True)
+    mdata.obs = mdata.obs.drop(columns=[f"{modality_1}:tmp_cluster_names", f"{modality_2}:tmp_cluster_names"])
 
     _save_figure(save)
 

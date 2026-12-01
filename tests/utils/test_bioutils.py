@@ -2,6 +2,7 @@
 
 import pytest
 import numpy as np
+import pandas as pd
 import os
 import sctoolbox.utils as utils
 import re
@@ -113,6 +114,24 @@ def test_get_organism(mocker):
     # valid call
     mocker.patch('requests.get', return_value=SimpleNamespace(status_code=200, url="http://www.ensembl.org/Homo_sapiens/Gene"))
     assert utils.bioutils.get_organism("ENSG00000164690") == "Homo_sapiens"
+
+
+def test_convert_id_fill_missing_names(adata_mock, mocker):
+    """Test if convert_id() fills ids without a gene name with an empty string."""
+    adata = adata_mock.copy()
+    ids = list(adata.var.index)
+
+    # mock the biomart query: the first id has no name, the second is not found at all
+    id_name_table = pd.DataFrame({"Gene stable ID": ids[:-1],
+                                  "Gene name": [np.nan] + [f"name{i}" for i in range(1, len(ids) - 1)]})
+    mocker.patch("sctoolbox.utils.bioutils.gene_id_to_name", return_value=id_name_table)
+
+    utils.bioutils.convert_id(adata, index=True, name_col="Ensembl name", species="mmusculus")
+
+    assert "Ensembl name" in adata.var.columns
+    assert not adata.var["Ensembl name"].isna().any()
+    assert adata.var["Ensembl name"].iloc[0] == ""
+    assert adata.var["Ensembl name"].iloc[-1] == ""
 
 
 def test_overlap_two_bedfiles(bedfile, tmp_path):

@@ -866,7 +866,7 @@ def agg_feature_embedding(adata: sc.AnnData, features: List, fname: str, keep_sc
         return plot_embedding(adata, color=fname, report=report, **kwargs)
     finally:
         if score_added and not keep_score:
-            adata.obs.drop(columns=[fname], errors="ignore", inplace=True)
+            adata.obs = adata.obs.drop(columns=[fname], errors="ignore")
 
 
 @deco.log_anndata

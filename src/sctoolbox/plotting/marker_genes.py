@@ -106,7 +106,7 @@ def rank_genes_plot(adata: sc.AnnData,  # noqa: C901
             adata = adata[:, ~adata.var[adata.uns[key]["sctoolbox_params"]["index"]].isna()].copy()  # remove na
             # make the column unique same as .make_var_names_unique
             adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = sc.anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
-            adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"], inplace=True)
+            adata.var = adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"])
 
         if style == "dots":
             g = sc.pl.rank_genes_groups_dotplot(adata,
@@ -313,7 +313,7 @@ def grouped_violin(adata: sc.AnnData,  # noqa: C901
         id_vars = [v for v in id_vars if v is not None]
 
         value_name = "Expression" if not normalize else "Normalized expression"
-        obs_table.reset_index(inplace=True)
+        obs_table = obs_table.reset_index()
         obs_table = obs_table.melt(id_vars=id_vars, value_vars=x,
                                    var_name="Gene", value_name=value_name)
         x_var = "Gene"
@@ -446,7 +446,7 @@ def group_expression_boxplot(adata: sc.AnnData,
 
     # Melt to long format
     gene_table_melted = gene_table.reset_index().melt(id_vars="index", var_name="gene")
-    gene_table_melted.rename(columns={"index": groupby}, inplace=True)
+    gene_table_melted = gene_table_melted.rename(columns={"index": groupby})
 
     # Subset to input gene list
     gene_table_melted = gene_table_melted[gene_table_melted["gene"].isin(gene_list)]

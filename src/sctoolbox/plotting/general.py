@@ -1082,7 +1082,7 @@ def plot_table(table: pd.DataFrame,  # noqa: C901
 
     # convert index to a normal column to gain width control
     if show_index:
-        table.reset_index(inplace=True)
+        table = table.reset_index()
 
     # font properties
     # fontsize (height of the characters) is defined as 1/72 inch

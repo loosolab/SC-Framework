@@ -339,7 +339,7 @@ def n_cells_barplot(adata: sc.AnnData,  # noqa: C901
 
     else:
         counts = adata.obs[x].value_counts().to_frame(name="count").reset_index()
-        counts.rename(columns={"index": x}, inplace=True)
+        counts = counts.rename(columns={"index": x})
         counts["groupby"] = "all"
 
     # Format counts
@@ -1067,7 +1067,7 @@ def _upset_select_cells(adata: sc.AnnData,
     selection = pd.DataFrame(selection)
 
     # reset index
-    selection.reset_index(inplace=True, drop=True)
+    selection = selection.reset_index(drop=True)
 
     return selection
 
@@ -1190,7 +1190,7 @@ def upset_plot_filter_impacts(adata: sc.AnnData,
         combinations_df = combinations_df[limit_mask]
 
     # set the combinations as index
-    combinations_df.set_index(list(selection.columns), inplace=True)
+    combinations_df = combinations_df.set_index(list(selection.columns))
 
     with warnings.catch_warnings(), _upsetplot_nan_safe_colours():
         # TODO remove warnings when this is merged https://github.com/jnothman/UpSetPlot/pull/278
