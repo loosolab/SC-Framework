@@ -8,6 +8,7 @@
 - remove deprecated utils.creators functions and the python-gitlab dependency
 - fix crash on alternative gene name columns with scanpy >= 1.12 (sc.anndata removed)
 - re-enable the gene id conversion tests with mocked biomart requests
+- drop Python 3.9 support (scipy >= 1.15 requires Python >= 3.10)
 
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
