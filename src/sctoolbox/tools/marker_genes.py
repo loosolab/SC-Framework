@@ -7,6 +7,7 @@ import importlib_resources
 import pandas as pd
 import numpy as np
 import scanpy as sc
+import anndata
 import itertools
 from pathlib import Path
 import matplotlib.pyplot as plt
@@ -373,7 +374,7 @@ def run_rank_genes(adata: sc.AnnData,
         # remove na
         adata_copy = adata_copy[:, ~adata_copy.var[variable].isna()].copy()
         # make the column unique same as .make_var_names_unique
-        adata_copy.var[variable] = sc.anndata.utils.make_index_unique(adata_copy.var[variable].astype(str), join="_")
+        adata_copy.var[variable] = anndata.utils.make_index_unique(adata_copy.var[variable].astype(str), join="_")
 
         # set the variable as index
         adata_copy.var = adata_copy.var.set_index(variable)
@@ -568,7 +569,7 @@ def get_rank_genes_tables(adata: sc.AnnData,  # noqa: C901
     if "sctoolbox_params" in adata.uns[key] and "index" in adata.uns[key]["sctoolbox_params"]:
         adata = adata[:, ~adata.var[adata.uns[key]["sctoolbox_params"]["index"]].isna()].copy()  # remove na
         # make the column unique same as .make_var_names_unique
-        adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = sc.anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
+        adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
         adata.var = adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"], drop=False)
 
     # Read structure in .uns to pandas dataframes

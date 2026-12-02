@@ -1,6 +1,7 @@
 """Plots for marker genes e.g. as results of sc.tl.rank_genes_groups."""
 
 import scanpy as sc
+import anndata
 import numpy as np
 import qnorm
 import pandas as pd
@@ -105,7 +106,7 @@ def rank_genes_plot(adata: sc.AnnData,  # noqa: C901
         if "sctoolbox_params" in adata.uns[key] and "index" in adata.uns[key]["sctoolbox_params"]:
             adata = adata[:, ~adata.var[adata.uns[key]["sctoolbox_params"]["index"]].isna()].copy()  # remove na
             # make the column unique same as .make_var_names_unique
-            adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = sc.anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
+            adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
             adata.var = adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"])
 
         if style == "dots":

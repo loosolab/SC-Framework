@@ -5,6 +5,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import seaborn as sns
 import sctoolbox.plotting.marker_genes as pl
+import sctoolbox.tools.marker_genes as mg
 
 from beartype.roar import BeartypeCallHintParamViolation
 
@@ -27,6 +28,16 @@ def test_rank_genes_plot(adata, style, dendrogram, use_genes, key, swap_axes):
                            style=style, title="Test",
                            dendrogram=dendrogram,
                            swap_axes=swap_axes)
+    assert isinstance(d, dict)
+
+
+def test_rank_genes_plot_variable(adata):
+    """Test rank_genes_plot for a ranking on an alternative adata.var column."""
+    adata = adata.copy()
+    adata.var["symbol"] = ["dup", "dup"] + adata.var_names[2:].tolist()
+    mg.run_rank_genes(adata, groupby="louvain", variable="symbol")
+
+    d = pl.rank_genes_plot(adata, key="rank_genes_louvain", style="dots")
     assert isinstance(d, dict)
 
 

@@ -716,7 +716,7 @@ def feature_per_group(adata: sc.AnnData,  # noqa: C901
     if kwargs.setdefault("gene_symbols") is not None:
         adata = adata.copy()  # ensure the original adata isn't overwritten
         # make the column unique same as .make_var_names_unique
-        adata.var[kwargs["gene_symbols"]] = sc.anndata.utils.make_index_unique(adata.var[kwargs["gene_symbols"]].astype(str), join="_")
+        adata.var[kwargs["gene_symbols"]] = anndata.utils.make_index_unique(adata.var[kwargs["gene_symbols"]].astype(str), join="_")
 
     if top_n:
         # get the top n markers for each group

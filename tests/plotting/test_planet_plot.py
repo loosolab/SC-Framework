@@ -137,6 +137,23 @@ def test_genes_aggregator(aggregator, to_aggregate, expected_output):
     assert np.isclose(agg_val, expected_output, rtol=0.01)
 
 
+def test_planet_plot_anndata_preprocess_duplicate_symbols(adata_planet_plot):
+    """Test planet plot preprocess with duplicated gene_symbols."""
+    adata = adata_planet_plot.copy()
+    adata.var["sym"] = ["dup", "dup"] + adata.var_names[2:].tolist()
+
+    plot_vars = pp.planet_plot_anndata_preprocess(
+        adata=adata,
+        x_col=_X_COL,
+        y_col=_Y_COL,
+        input_layer=_INPUT_LAYER,
+        genes=["dup_1", adata.var_names[2]],
+        gene_symbols="sym",
+    )
+
+    assert len(plot_vars) == 4
+
+
 def test_planet_plot_anndata_preprocess(adata_planet_plot):
     """Test planet plot preprocess for the given adata."""
     genes = list(adata_planet_plot.var.index[:4])

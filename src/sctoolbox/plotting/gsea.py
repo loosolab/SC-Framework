@@ -8,6 +8,7 @@ from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 import scanpy as sc
+import anndata
 from gseapy import enrichment_map
 import networkx as nx
 import numpy as np
@@ -133,7 +134,7 @@ def term_dotplot(adata: sc.AnnData,
     # make duplicate indexes unique by adding a suffix
     if len(bulks.index.unique()) < len(bulks):
         logger.warning("Found duplicated genes, adding suffixes to compensate. This may happen when e.g. multiple ATAC peaks are annotated to the same gene.")
-        bulks.index = sc.anndata.utils.make_index_unique(bulks.index.astype(str), join="_")
+        bulks.index = anndata.utils.make_index_unique(bulks.index.astype(str), join="_")
 
     if groups:
         bulks = bulks.loc[:, groups]
