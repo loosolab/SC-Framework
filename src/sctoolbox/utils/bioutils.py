@@ -223,7 +223,6 @@ def get_organism(ensembl_id: str,
     return species
 
 
-# TODO: add unit test
 @beartype
 def gene_id_to_name(ids: list[str], species: str) -> pd.DataFrame:
     """
@@ -268,7 +267,7 @@ def gene_id_to_name(ids: list[str], species: str) -> pd.DataFrame:
     return id_name_mapping
 
 
-# TODO: add unit test, currently no usage
+# currently no usage
 @deco.log_anndata
 @beartype
 def convert_id(adata: sc.AnnData,
@@ -416,6 +415,8 @@ def unify_genes_column(adata: sc.AnnData,
     # get id <-> name table
     id_name_table = gene_id_to_name(ids=ensids, species=species)
 
+    adata.var[unified_column] = adata.var[column]
+
     count = 0
     for index, row in adata.var.iterrows():
         if row[column] in id_name_table['Gene stable ID'].values:
@@ -423,8 +424,6 @@ def unify_genes_column(adata: sc.AnnData,
 
             # replace gene id with name
             adata.var.at[index, unified_column] = id_name_table.at[id_name_table.index[id_name_table["Gene stable ID"] == row[column]][0], "Gene name"]
-        else:
-            adata.var.at[index, unified_column] = adata.var.at[index, column]
     print(f'{count} ensembl gene ids have been replaced with gene names')
 
     if not inplace:
