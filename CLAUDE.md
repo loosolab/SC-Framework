@@ -8,7 +8,7 @@ Python package (`sctoolbox`) for single-cell analysis workflows covering scRNA-s
 
 ## Stack
 
-- **Language:** Python >=3.9, <3.13
+- **Language:** Python >=3.10, <3.13
 - **Core deps:** AnnData, Scanpy (+ leiden community detection)
 - **Optional dep groups:** declared in `pyproject.toml` under `[project.optional-dependencies]` (the authoritative list — read it rather than relying on a copy here)
 - **Test framework:** pytest + pytest-cov + pytest-html (target coverage >90%)

@@ -12,7 +12,7 @@ build-backend = "setuptools.build_meta"
 name = "SC-Framework"
 dynamic = ["version"]
 description = 'SC-Framework is a FAIR-oriented, semi-interactive Python environment for reproducible single-cell analysis. It combines reusable analysis functions with structured Jupyter notebook workflows for single-cell RNA and ATAC data in general (e.g. scRNA-seq and scATAC-seq) as well as multi-omics data, supporting transparent, configurable and scalable analyses from data preparation to downstream interpretation.'
-requires-python = ">=3.9,<3.13"  # >=3.9: dict type hints we use require 3.9; <3.13: pygenometracks needs matplotlib<3.9 (no cp313 wheels) — removable once https://github.com/deeptools/pyGenomeTracks/issues/494 ships
+requires-python = ">=3.10,<3.13"  # >=3.10: scipy>=1.15 has no 3.9 wheels; <3.13: pygenometracks needs matplotlib<3.9 (no cp313 wheels) — removable once https://github.com/deeptools/pyGenomeTracks/issues/494 ships
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -42,7 +42,6 @@ maintainers = [
 readme = "README.md"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12"
@@ -93,7 +92,7 @@ dependencies = [
         'kneed',
         'qnorm',
         'plotly',
-        'scipy>=1.14',
+        'scipy>=1.15',  # mmread(spmatrix=False)
         'statsmodels>=0.14.5',
         'tqdm>=4.68.4',  # 4.68.4 adds the pandas-3 fallback for the removed pandas.core.common.is_builtin_func (tqdm.pandas())
         'pandas>1.5.3',  # https://gitlab.gwdg.de/loosolab/software/sc_framework/-/issues/200
