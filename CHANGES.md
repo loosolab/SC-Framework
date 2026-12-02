@@ -4,6 +4,11 @@
 - add CITATION.cff, full publication reference, project resources, unified project description, repository roles and docs sitemap (#475)
 - maintain software authors in CITATION.cff so they propagate to Zenodo releases (#481)
 - add scheduled nightly pipeline on the latest release with status badge (#477)
+- fix pandas 3, tqdm and scipy deprecation warnings and audit warning suppressions (#478)
+- remove deprecated utils.creators functions and the python-gitlab dependency
+
+### Changes to notebooks
+- replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
 
 ## 0.16.0 (16-11-2026)
 - add Palantir fate-probability projection, representative gene-trend panels, and report integration (!531)
