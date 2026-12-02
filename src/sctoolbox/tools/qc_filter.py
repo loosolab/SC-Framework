@@ -521,10 +521,6 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
         Name of the output file used for report creation. Will be silently skipped if ``sctoolbox.settings.report_dir`` is None.
     **kwargs : Any
         Additional arguments are passed to `scanpy.pl.violin <https://scanpy.readthedocs.io/en/1.10.x/generated/scanpy.pl.violin.html>`_.
-
-    Notes
-    -----
-    ``adata.X`` will be converted to ``numpy.ndarray`` if it is of type ``numpy.matrix``.
     """
 
     # Normalize data before estimating expression
@@ -542,10 +538,6 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
     if len(gene_index) == 0:
         logger.info("Selected gene is not present in the data. Prediction is skipped.")
         return
-
-    # If adata.X is of type matrix convert to ndarray
-    if isinstance(adata_copy.X, np.matrix):
-        adata_copy.X = adata_copy.X.getA()
 
     # Try to flatten for adata.X np.ndarray. If not flatten for scipy sparse matrix
     try:
