@@ -267,13 +267,17 @@ addopts = """
 testpaths = [
     "./tests"
 ]
-# Curated allowlist for residual, unfixable third-party warning noise — upstream
-# deprecations plus numeric warnings the tiny test data provokes. Each
-# entry is scoped by warning category AND emitting module (narrowly targeted) so
-# sctoolbox-origin warnings stay visible and new ones surface. No broad catch-all
-# ignore and no global `error`. Grouped by source.
-# Periodically check if they are resolved.
+# Warning filters for the test suite:
+# - one `error` guard: tests must not call sctoolbox's own deprecated functions.
+# - curated `ignore` entries for residual, unfixable third-party warning noise —
+#   upstream deprecations plus numeric warnings the tiny test data provokes. Each
+#   is scoped by warning category AND emitting module (narrowly targeted) so
+#   sctoolbox-origin warnings stay visible and new ones surface. No broad
+#   catch-all ignore. Grouped by source; periodically check if they are resolved.
 filterwarnings = [
+    # sctoolbox: fail any test that calls a function deprecated via the
+    # deprecation package (fail_if_not_removed tests reset filters themselves)
+    "error::deprecation.DeprecatedWarning",
     # scanpy: invalid value encountered in log2 RuntimeWarning when ranking genes
     # on the tiny test data
     "ignore::RuntimeWarning:scanpy.tools._rank_genes_groups",
