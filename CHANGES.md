@@ -6,6 +6,7 @@
 - add scheduled nightly pipeline on the latest release with status badge (#477)
 - fix pandas 3, tqdm and scipy deprecation warnings and audit warning suppressions (#478)
 - remove deprecated utils.creators functions and the python-gitlab dependency
+- fix crash on alternative gene name columns with scanpy >= 1.12 (sc.anndata removed)
 
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
