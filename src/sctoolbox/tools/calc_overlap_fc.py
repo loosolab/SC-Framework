@@ -18,7 +18,7 @@ logger = settings.logger
 @beartype
 def _convert_gtf_to_bed(gtf: str,
                         out: Optional[str] = None,
-                        temp_files: list[str] = []) -> Tuple[str, list[str]]:
+                        temp_files: Optional[list[str]] = None) -> Tuple[str, list[str]]:
     """
     Convert GTF-file to BED file.
 
@@ -31,14 +31,17 @@ def _convert_gtf_to_bed(gtf: str,
         Path to .gtf file.
     out : Optional[str], default None
         Path to save new BED file. If none, the file will be saved in the same folder as the BAM file.
-    temp_files : list[str], default []
-        List of temporary files.
+    temp_files : Optional[list[str]], default None
+        List of temporary files. If None, a new list is created.
 
     Returns
     -------
     Tuple[str, list[str]]
         Path to fragments and temp files.
     """
+
+    if temp_files is None:
+        temp_files = []
 
     name = os.path.basename(gtf)
 
