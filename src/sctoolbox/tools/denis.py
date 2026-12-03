@@ -1,6 +1,8 @@
 """Tools for DENIS usage."""
 import yaml
 import os
+import gzip
+import shutil
 
 import sctoolbox.utils as utils
 
@@ -138,8 +140,8 @@ def write_DENIS_config(out_path: str,
 
 
 @beartype
-def prepare_denis(tobias_config: str,  # noqa: C901
-                  output: str,
+def prepare_denis(tobias_config: Optional[str] = None,  # noqa: C901
+                  output: str = "DENIS_output",
                   groups: Optional[list[str]] = None,
                   comparisons: Optional[list[tuple[str, str]]] = None,
                   motif_file: Optional[str] = None,
@@ -148,39 +150,57 @@ def prepare_denis(tobias_config: str,  # noqa: C901
                   fasta: Optional[str] = None,
                   tobias_output: Optional[str] = None,
                   threads: Optional[int] = None,
+                  bigwigs: Optional[dict[str, str]] = None,
+                  peak_bed: Optional[str] = None,
                   **overrides: dict) -> list[str]:
     """
-    Prepare DENIS runs from the output of a TOBIAS run.
+    Prepare DENIS runs from the output of a TOBIAS run or from independently given files.
 
-    Writes one `DENIS <https://github.com/loosolab/denis>`_ config per group and per comparison, based on the footprint
-    scores, peaks and motifs of a finished TOBIAS run. Each config is written to ``<output>/<run>/config.yml``,
-    where ``<run>`` is the group name or ``<A>_vs_<B>`` for a comparison, and ``<output>/<run>`` is the output directory
-    of that DENIS run. Missing input files are reported as a warning, so the configs can be written before TOBIAS has finished.
+    Writes one `DENIS <https://github.com/loosolab/denis>`_ config per group and per comparison. The expected input is
+    a finished TOBIAS run, which provides the footprint scores, peaks, motifs, genome and gtf. Every path can also be
+    given independently, either to replace the TOBIAS derived file or without a TOBIAS run at all. Without ``tobias_config``,
+    ``bigwigs``, ``peak_bed`` and ``fasta`` are required.
+    Each config is written to ``<output>/<run>/config.yml``, where ``<run>`` is the group name or ``<A>_vs_<B>`` for a
+    comparison, and ``<output>/<run>`` is the output directory of that DENIS run. Missing input files are reported as a
+    warning, so the configs can be written before TOBIAS has finished.
 
     Parameters
     ----------
-    tobias_config : str
+    tobias_config : Optional[str], default None
         Path to the TOBIAS config yaml. Relative paths in the config are resolved against the directory of the yaml.
-    output : str
+        If None, the input files are taken from ``bigwigs``, ``peak_bed``, ``fasta``, ``motif_file`` and ``gtf`` only.
+    output : str, default 'DENIS_output'
         Directory to write the DENIS configs to.
     groups : Optional[list[str]], default None
-        TOBIAS conditions (keys of ``data`` in the TOBIAS config) to run DENIS on. If None, all conditions are used.
+        Groups to run DENIS on: TOBIAS conditions (keys of ``data`` in the TOBIAS config) or keys of ``bigwigs``.
+        If None, all groups are used.
     comparisons : Optional[list[tuple[str, str]]], default None
-        Pairs of TOBIAS conditions to run DENIS with differential scoring on.
+        Pairs of groups (TOBIAS conditions or keys of ``bigwigs``) to run DENIS with differential scoring on.
         A pair ``(A, B)`` finds footprints unique to or stronger in A than in B, so the order matters: ``(B, A)`` finds those of B.
         If None, no comparison is run.
     motif_file : Optional[str], default None
         Path to a file of known motifs. If None, ``<tobias output>/motifs/all_motifs.txt`` is used.
+        Without ``tobias_config`` it is left unset, so the extraction of unknown footprints is skipped.
     gtf : Optional[str], default None
         Path to gtf file. If None, the gtf of the TOBIAS config is used.
+        Without ``tobias_config`` it is left unset, so the annotation is skipped.
     email : Optional[str], default None
         Email needed to fetch NCBI data. If None, the GO enrichment is skipped.
     fasta : Optional[str], default None
-        Path to the genome fasta file. If None, the fasta of the TOBIAS config is used.
+        Path to the genome fasta file. If None, the fasta of the TOBIAS config is used. Required without ``tobias_config``.
+        A gzipped fasta (``.gz``) is decompressed once to ``<output>/genome/`` and reused by later calls.
     tobias_output : Optional[str], default None
         Path to the TOBIAS output directory. If None, the output of the TOBIAS config is used.
+        Ignored without ``tobias_config``.
     threads : Optional[int], default None
         Number of threads to use. Set None to use settings.get_threads.
+    bigwigs : Optional[dict[str, str]], default None
+        Footprint score bigwig per group, as a dict of group name to path. With ``tobias_config``, a name that is a TOBIAS
+        condition replaces its bigwig ``<tobias output>/footprinting/<condition>_footprints.bw`` and a new name is added
+        as a group. Required without ``tobias_config``.
+    peak_bed : Optional[str], default None
+        Path to the peak bed file. If None, ``<tobias output>/peak_calling/all_merged.bed`` is used.
+        Required without ``tobias_config``.
     **overrides : dict
         Change any other DENIS parameter in all configs. See ``**overrides`` of :func:`write_DENIS_config`.
 
@@ -192,34 +212,48 @@ def prepare_denis(tobias_config: str,  # noqa: C901
     Raises
     ------
     ValueError
-        If a name in groups or comparisons is not a condition of the TOBIAS config.
+        If ``tobias_config`` is None and any of ``bigwigs``, ``peak_bed`` or ``fasta`` is missing.
+        If a name in groups or comparisons is not a known group.
     """
-    with open(tobias_config) as f:
-        tobias_conf = yaml.safe_load(f)
+    if tobias_config is not None:
+        with open(tobias_config) as f:
+            tobias_conf = yaml.safe_load(f)
 
-    # Take paths from the TOBIAS config unless given, relative paths are resolved against its directory
-    config_dir = os.path.dirname(os.path.abspath(tobias_config))
-    run_info = tobias_conf["run_info"]
+        # Take paths from the TOBIAS config unless given, relative paths are resolved against its directory
+        config_dir = os.path.dirname(os.path.abspath(tobias_config))
+        run_info = tobias_conf["run_info"]
 
-    if tobias_output is None:
-        tobias_output = os.path.join(config_dir, run_info["output"])
-    if fasta is None:
-        fasta = os.path.join(config_dir, run_info["fasta"])
-    if gtf is None and run_info.get("gtf"):
-        gtf = os.path.join(config_dir, run_info["gtf"])
-    if motif_file is None:
-        motif_file = os.path.join(tobias_output, "motifs", "all_motifs.txt")
+        if tobias_output is None:
+            tobias_output = os.path.join(config_dir, run_info["output"])
+        if fasta is None:
+            fasta = os.path.join(config_dir, run_info["fasta"])
+        if gtf is None and run_info.get("gtf"):
+            gtf = os.path.join(config_dir, run_info["gtf"])
+        if motif_file is None:
+            motif_file = os.path.join(tobias_output, "motifs", "all_motifs.txt")
+        if peak_bed is None:
+            peak_bed = os.path.join(tobias_output, "peak_calling", "all_merged.bed")
+
+        # Given bigwigs replace or extend the footprint scores of the TOBIAS conditions
+        tobias_bigwigs = {cond: os.path.join(tobias_output, "footprinting", f"{cond}_footprints.bw") for cond in tobias_conf["data"]}
+        bigwigs = tobias_bigwigs | (bigwigs or {})
+    else:
+        missing = [name for name, value in [("bigwigs", bigwigs), ("peak_bed", peak_bed), ("fasta", fasta)] if value is None]
+        if missing:
+            raise ValueError(f"Without a TOBIAS config the following parameters are required: {missing}")
 
     # Make paths absolute
-    tobias_output = os.path.abspath(tobias_output)
+    bigwigs = {cond: os.path.abspath(path) for cond, path in bigwigs.items()}
+    peak_bed = os.path.abspath(peak_bed)
     fasta = os.path.abspath(fasta)
-    motif_file = os.path.abspath(motif_file)
+    if motif_file is not None:
+        motif_file = os.path.abspath(motif_file)
     if gtf is not None:
         gtf = os.path.abspath(gtf)
     output = os.path.abspath(output)
 
     # Validate groups and comparisons
-    conditions = list(tobias_conf["data"])
+    conditions = list(bigwigs)
     if groups is None:
         groups = conditions
     if comparisons is None:
@@ -227,14 +261,29 @@ def prepare_denis(tobias_config: str,  # noqa: C901
 
     unknown = [name for name in groups + [name for pair in comparisons for name in pair] if name not in conditions]
     if unknown:
-        raise ValueError(f"Unknown TOBIAS condition(s): {unknown}. Valid conditions are: {conditions}")
+        raise ValueError(f"Unknown group(s): {unknown}. Valid groups are: {conditions}")
 
-    # Collect the input files
-    bigwigs = {cond: os.path.join(tobias_output, "footprinting", f"{cond}_footprints.bw") for cond in conditions}
-    peak_bed = os.path.join(tobias_output, "peak_calling", "all_merged.bed")
+    # Decompress a gzipped fasta once, DENIS needs an uncompressed genome
+    if fasta.endswith(".gz"):
+        unzipped_fasta = os.path.join(output, "genome", os.path.basename(fasta)[:-3])
+        if os.path.exists(unzipped_fasta):
+            logger.info(f"Decompressed fasta '{unzipped_fasta}' already exists and is reused.")
+        else:
+            utils.io.create_dir(unzipped_fasta)
+            # write to a temporary file first so an interrupted run does not leave a truncated fasta that is reused
+            tmp_fasta = unzipped_fasta + ".tmp"
+            with gzip.open(fasta, "rb") as f_in, open(tmp_fasta, "wb") as f_out:
+                shutil.copyfileobj(f_in, f_out)
+            os.replace(tmp_fasta, unzipped_fasta)
+            logger.info(f"Decompressed fasta to '{unzipped_fasta}'")
+        fasta = unzipped_fasta
 
+    # Check the input files
     used = set(groups) | {name for pair in comparisons for name in pair}
-    for path in [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed, motif_file]:
+    input_files = [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed]
+    if motif_file is not None:
+        input_files.append(motif_file)
+    for path in input_files:
         if not os.path.exists(path):
             logger.warning(f"Input file '{path}' does not exist. Make sure it is present before running DENIS.")
 

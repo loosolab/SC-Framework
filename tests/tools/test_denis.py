@@ -1,5 +1,6 @@
 """Tests for usage of DENIS within the sc framework."""
 import os
+import gzip
 import logging
 import pytest
 import sctoolbox.tools.denis as denis
@@ -237,3 +238,129 @@ def test_prepare_denis_peaks_gtf(tobias_config, tmp_path):
     gtf.touch()
     configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"), groups=["Bcell"], gtf=str(gtf))
     assert load_yaml(configs[0])["annotation"]["gtf"] == str(gtf)
+
+
+def test_prepare_denis_gz_fasta(tobias_config, tmp_path, caplog, add_logger_handler):
+    """Test a gzipped fasta is decompressed once and reused."""
+
+    content = b">chr1\nACGTACGT\n"
+    gz_fasta = tmp_path / "genome.fa.gz"
+    with gzip.open(gz_fasta, "wb") as f:
+        f.write(content)
+
+    config = load_yaml(tobias_config)
+    config["run_info"]["fasta"] = str(gz_fasta)
+    with open(tobias_config, "w") as f:
+        yaml.dump(config, f)
+
+    output = tmp_path / "denis"
+    configs = denis.prepare_denis(tobias_config, str(output), comparisons=[("Tcell", "Bcell")])
+
+    fasta = output / "genome" / "genome.fa"
+    assert all(load_yaml(c)["footprint"]["genome_fasta"] == str(fasta) for c in configs)
+    assert fasta.read_bytes() == content
+    assert not (output / "genome" / "genome.fa.tmp").exists()
+
+    # second call reuses the decompressed fasta
+    mtime = os.path.getmtime(fasta)
+    with add_logger_handler(denis.logger, caplog.handler):
+        denis.prepare_denis(tobias_config, str(output))
+
+    assert os.path.getmtime(fasta) == mtime
+    infos = [msg for _, level, msg in caplog.record_tuples if level == logging.INFO]
+    assert any(str(fasta) in msg and "reuse" in msg for msg in infos)
+
+
+def test_prepare_denis_without_tobias(tmp_path):
+    """Test prepare_denis with independently given files and no TOBIAS config."""
+
+    for name in ["A.bw", "B.bw", "peaks.bed", "genome.fa", "motifs.txt", "genes.gtf"]:
+        (tmp_path / name).touch()
+    bigwigs = {"A": str(tmp_path / "A.bw"), "B": str(tmp_path / "B.bw")}
+
+    output = tmp_path / "denis"
+    configs = denis.prepare_denis(None, str(output),
+                                  bigwigs=bigwigs,
+                                  peak_bed=str(tmp_path / "peaks.bed"),
+                                  fasta=str(tmp_path / "genome.fa"),
+                                  comparisons=[("A", "B")])
+
+    ymls = {os.path.basename(os.path.dirname(c)): load_yaml(c) for c in configs}
+    assert set(ymls) == {"A", "B", "A_vs_B"}
+
+    for yml in ymls.values():
+        assert yml["footprint"]["peak_bed"] == str(tmp_path / "peaks.bed")
+        assert yml["footprint"]["genome_fasta"] == str(tmp_path / "genome.fa")
+        assert yml["footprint"]["motif_file"] == ""
+        assert yml["annotation"]["gtf"] == ""
+
+    assert ymls["A"]["footprint"]["score_bigwig"] == bigwigs["A"]
+    assert ymls["A_vs_B"]["footprint"]["score_bigwig"] == [bigwigs["A"], bigwigs["B"]]
+
+    # given motif file and gtf are written
+    configs = denis.prepare_denis(None, str(output),
+                                  bigwigs=bigwigs,
+                                  peak_bed=str(tmp_path / "peaks.bed"),
+                                  fasta=str(tmp_path / "genome.fa"),
+                                  motif_file=str(tmp_path / "motifs.txt"),
+                                  gtf=str(tmp_path / "genes.gtf"),
+                                  groups=["A"])
+    yml = load_yaml(configs[0])
+    assert yml["footprint"]["motif_file"] == str(tmp_path / "motifs.txt")
+    assert yml["annotation"]["gtf"] == str(tmp_path / "genes.gtf")
+
+
+@pytest.mark.parametrize("missing", ["bigwigs", "peak_bed", "fasta"])
+def test_prepare_denis_without_tobias_missing_input(tmp_path, missing):
+    """Test prepare_denis without TOBIAS config fails on a missing required input."""
+
+    kwargs = {"bigwigs": {"A": "A.bw"}, "peak_bed": "peaks.bed", "fasta": "genome.fa"}
+    del kwargs[missing]
+
+    output = tmp_path / "denis"
+    with pytest.raises(ValueError, match=missing):
+        denis.prepare_denis(None, str(output), **kwargs)
+
+    assert not output.exists()
+
+
+def test_prepare_denis_without_tobias_errors(tmp_path):
+    """Test prepare_denis without TOBIAS config names all missing inputs and fails on unknown groups."""
+
+    output = tmp_path / "denis"
+    with pytest.raises(ValueError) as err:
+        denis.prepare_denis(None, str(output))
+
+    for name in ["bigwigs", "peak_bed", "fasta"]:
+        assert name in str(err.value)
+
+    with pytest.raises(ValueError):
+        denis.prepare_denis(None, str(output), bigwigs={"A": "A.bw"}, peak_bed="peaks.bed", fasta="genome.fa",
+                            groups=["Xcell"])
+
+    assert not output.exists()
+
+
+def test_prepare_denis_tobias_overrides(tobias_config, tmp_path):
+    """Test given peak bed and bigwigs override and extend the TOBIAS derived files."""
+
+    for name in ["custom.bed", "custom.bw", "mono.bw"]:
+        (tmp_path / name).touch()
+    tobias_out = tmp_path / "tobias_output"
+
+    configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"),
+                                  peak_bed=str(tmp_path / "custom.bed"),
+                                  bigwigs={"Tcell": str(tmp_path / "custom.bw"), "Mono": str(tmp_path / "mono.bw")},
+                                  comparisons=[("Mono", "Bcell")])
+
+    ymls = {os.path.basename(os.path.dirname(c)): load_yaml(c) for c in configs}
+    assert set(ymls) == {"Bcell", "Tcell", "Mono", "Mono_vs_Bcell"}
+
+    for yml in ymls.values():
+        assert yml["footprint"]["peak_bed"] == str(tmp_path / "custom.bed")
+
+    bcell_bw = str(tobias_out / "footprinting" / "Bcell_footprints.bw")
+    assert ymls["Bcell"]["footprint"]["score_bigwig"] == bcell_bw
+    assert ymls["Tcell"]["footprint"]["score_bigwig"] == str(tmp_path / "custom.bw")
+    assert ymls["Mono"]["footprint"]["score_bigwig"] == str(tmp_path / "mono.bw")
+    assert ymls["Mono_vs_Bcell"]["footprint"]["score_bigwig"] == [str(tmp_path / "mono.bw"), bcell_bw]
