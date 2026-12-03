@@ -137,7 +137,7 @@ Mark deprecated functions with the `deprecation` package, targeting removal in 2
 
 - Outputs must be cleared before committing (`.gitconfig` in the repo handles this automatically when the sctoolbox env is active).
 - Location: RNA-specific → `rna_analysis/notebooks/`; ATAC-specific → `atac_analysis/notebooks/`; data-agnostic → `general_notebooks/`.
-- Naming: numeric prefix for ordered notebooks (`01_`, `02_`, ...); letter prefix for optional (`0A_`, `0B_`); `99-report.ipynb` always last.
+- Naming: numeric prefix for ordered notebooks (`01_`, `02_`, ...); letter prefix for optional (`0A_`, `0B_`); a letter prefix ending in a number chains optional notebooks that run in that order (`0A1_tobias` → `0A2_denis`); `99-report.ipynb` always last.
 - Input cells must be colored `PowderBlue` via `bgcolor()` in the hidden init cell.
 - Output files: numeric prefix, plots in PDF format.
 
