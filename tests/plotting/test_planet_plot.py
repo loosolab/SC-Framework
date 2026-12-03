@@ -55,7 +55,7 @@ def adata_planet_plot():
     # we make all 4 combinations of (category1, category2) appear equal no of times
     category1 = ['A'] * 100 + ['B'] * 100
     category2 = ['a'] * 50 + ['b'] * 50 + ['a'] * 50 + ['b'] * 50
-    df = pd.DataFrame({'category1': category1, 'category2': category2})
+    df = pd.DataFrame({'category1': category1, 'category2': category2}, index=adata.obs_names)
 
     # next we create 6 obs columns that each contain single 1 fore each category combination
     for i in range(6):

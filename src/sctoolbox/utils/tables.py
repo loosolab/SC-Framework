@@ -61,6 +61,7 @@ def fill_na(df: pd.DataFrame,
         df = df.copy()
 
     # Set default of missing replace value
+    replace = dict(replace)  # copy, so the caller's dict (or the default) is not modified
     replace_def = {"bool": False, "str": "-", "float": 0, "int": 0, "category": ""}
     for t in ["bool", "str", "float", "int", "category"]:
         if t not in replace:

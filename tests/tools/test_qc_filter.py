@@ -59,9 +59,7 @@ def adata(adata_h5ad):
     adata.var["qc_variable2"] = np.append(np.random.normal(size=n1), np.random.normal(size=n2, loc=1, scale=3))
 
     # set gene names as index instead of ensemble ids
-    adata.var = adata.var.reset_index()
-    adata.var['gene'] = adata.var['gene'].astype('str')
-    adata.var = adata.var.set_index('gene', drop=False)  # keep gene column
+    adata.var = adata.var.reset_index().astype({'gene': 'str'}).set_index('gene', drop=False)  # keep gene column
     adata.var_names_make_unique()
 
     # Make sure adata contains at least some cell cycle genes (mouse)

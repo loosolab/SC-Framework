@@ -894,7 +894,7 @@ def prepare_for_cellxgene(adata: sc.AnnData,  # noqa: C901
             for col in drop:
                 if f"{col}_colors" in obj.uns.keys():
                     obj.uns.pop(f"{col}_colors")
-        fill_na(sec_table, inplace=True, replace={"category": "NA", "str": "NA"})
+        fill_na(sec_table, inplace=True, replace={"bool": False, "str": "NA", "float": 0, "int": 0, "category": "NA"})
 
         # rename columns
         if rename:

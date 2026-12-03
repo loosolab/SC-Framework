@@ -107,7 +107,7 @@ def test_barcode_index(adata_atac):
     regex = re.compile(r'([ATCG]{8,16})')
     # remove barcode from index and add it to a column
     adata_atac.obs['barcode'] = adata_atac.obs.index
-    adata_atac.obs = adata_atac.obs.reset_index(drop=True)
+    adata_atac.obs = adata_atac.obs.reset_index(drop=True).rename(index=str)
     # get first index element
     first_index = str(adata_atac.obs.index[0])
     # check if the first index element is a barcode
@@ -235,7 +235,7 @@ def test_convert_id(adata_ensembl, mock_biomart):
     assert name_col in out_adata.var.columns
 
     # ids as column
-    new_adata.var = new_adata.var.reset_index()
+    new_adata.var = new_adata.var.reset_index().rename(index=str)
     out_adata = utils.bioutils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=False)
     assert name_col in out_adata.var.columns
 

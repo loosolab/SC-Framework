@@ -111,7 +111,7 @@ def test_var_column_to_index_coordinate_cols(adata_atac):
     coordinate_pattern = r"^(chr[0-9XYM]+)[\_\:\-]+[0-9]+[\_\:\-]+[0-9]+$"
 
     adata = adata_atac.copy()
-    adata.var = adata.var.reset_index(drop=True)
+    adata.var = adata.var.reset_index(drop=True).rename(index=str)
 
     # test if the function formats the var index correctly from the coordinate columns
     ch.var_column_to_index(adata, coordinate_cols=['chr', 'start', 'end'])
@@ -136,7 +136,7 @@ def test_var_column_to_index(adata_atac):
 
     # prepare adata for the next test, add a column to var
     adata.var['index_copy'] = 'name_' + adata.var.index
-    adata.var = adata.var.reset_index(drop=True)
+    adata.var = adata.var.reset_index(drop=True).rename(index=str)
 
     # test if the function formats the var index correctly
     ch.var_column_to_index(adata, coordinate_cols='index_copy')

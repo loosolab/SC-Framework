@@ -185,14 +185,16 @@ def match_barcodes(adata_mod1: sc.AnnData,
 
         # Add unique barcode IDs as indices to the two andata objects
         adata_mod1.obs["raw_barcode"] = raw_barcodes_mod1
-        adata_mod1.obs = adata_mod1.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod1", how="left")
+        obs = adata_mod1.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod1", how="left")
         # should be batch not sample column and only used if multiple batches?
-        adata_mod1.obs.index = adata_mod1.obs["barcode_id"] + "-" + adata_mod1.obs[sample_mod1].astype(str)
+        obs.index = obs["barcode_id"] + "-" + obs[sample_mod1].astype(str)
+        adata_mod1.obs = obs
 
         adata_mod2.obs["raw_barcode"] = raw_barcodes_mod2
-        adata_mod2.obs = adata_mod2.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod2", how="left")
+        obs = adata_mod2.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod2", how="left")
         # should be batch not sample column and only used if multiple batches?
-        adata_mod2.obs.index = adata_mod2.obs["barcode_id"] + "-" + adata_mod2.obs[sample_mod2].astype(str)
+        obs.index = obs["barcode_id"] + "-" + obs[sample_mod2].astype(str)
+        adata_mod2.obs = obs
     else:
         # Alter barcodes to match <cell tag>-<Sample> in both modalities
         adata_mod1.obs.index = pd.Series(raw_barcodes_mod1).values + "-" + adata_mod1.obs[sample_mod1].astype(str)
