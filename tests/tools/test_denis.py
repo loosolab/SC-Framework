@@ -220,8 +220,10 @@ def test_prepare_denis_missing_files(tobias_config, tmp_path, caplog, add_logger
     tobias_out = tmp_path / "tobias_output"
     missing_bw = tobias_out / "footprinting" / "Bcell_footprints.bw"
     missing_bed = tobias_out / "peak_calling" / "all_merged.bed"
-    missing_bw.unlink()
-    missing_bed.unlink()
+    missing_fasta = tmp_path / "genome.fa"
+    missing_gtf = tmp_path / "genes.gtf"
+    for path in [missing_bw, missing_bed, missing_fasta, missing_gtf]:
+        path.unlink()
 
     with add_logger_handler(denis.logger, caplog.handler):
         configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"))
@@ -230,8 +232,20 @@ def test_prepare_denis_missing_files(tobias_config, tmp_path, caplog, add_logger
     assert all(os.path.isfile(c) for c in configs)
 
     warnings = [msg for _, level, msg in caplog.record_tuples if level == logging.WARNING]
-    assert any(str(missing_bw) in msg for msg in warnings)
-    assert any(str(missing_bed) in msg for msg in warnings)
+    for path in [missing_bw, missing_bed, missing_fasta, missing_gtf]:
+        assert any(str(path) in msg for msg in warnings)
+
+
+def test_prepare_denis_self_comparison(tobias_config, tmp_path, caplog, add_logger_handler):
+    """Test prepare_denis warns about a comparison of a group with itself."""
+
+    with add_logger_handler(denis.logger, caplog.handler):
+        configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"), comparisons=[("Bcell", "Bcell")])
+
+    assert len(configs) == 3
+
+    warnings = [msg for _, level, msg in caplog.record_tuples if level == logging.WARNING]
+    assert any("Bcell_vs_Bcell" in msg for msg in warnings)
 
 
 def test_prepare_denis_motif_file(tobias_config, tmp_path):

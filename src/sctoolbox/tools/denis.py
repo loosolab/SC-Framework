@@ -280,12 +280,15 @@ def prepare_denis(tobias_config: Optional[str] = None,  # noqa: C901
 
     # Check the input files
     used = set(groups) | {name for pair in comparisons for name in pair}
-    input_files = [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed]
-    if motif_file is not None:
-        input_files.append(motif_file)
+    input_files = [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed, fasta]
+    input_files += [path for path in [motif_file, gtf] if path is not None]
     for path in input_files:
         if not os.path.exists(path):
             logger.warning(f"Input file '{path}' does not exist. Make sure it is present before running DENIS.")
+
+    for a, b in comparisons:
+        if a == b:
+            logger.warning(f"Comparison '{a}_vs_{b}' compares a group with itself. The differential scores cancel out, so DENIS will find no footprints.")
 
     # Write one config per group and comparison
     runs = {group: bigwigs[group] for group in groups}
