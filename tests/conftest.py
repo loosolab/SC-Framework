@@ -3,6 +3,7 @@
 import pytest
 import scanpy as sc
 import numpy as np
+import matplotlib.pyplot as plt
 import os
 import tempfile
 import filelock
@@ -19,6 +20,17 @@ ATAC_DATA_DIR = os.path.join(DATA_DIR, 'atac')
 
 
 # ------------------------------ FIXTURES --------------------------------- #
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    """Close all Matplotlib figures after each test.
+
+    Plotting functions return their figures and leave them registered with
+    pyplot, so without this they pile up across the test session.
+    """
+    yield
+    plt.close("all")
 
 
 @pytest.fixture
@@ -321,7 +333,7 @@ def adata_atac_invalid(adata_atac):
     adata = adata_atac.copy()
     adata.var.iloc[0, 1] = 500  # start
     adata.var.iloc[0, 2] = 100  # end
-    adata.var.reset_index(inplace=True, drop=True)  # remove chromosome-start-end index
+    adata.var = adata.var.reset_index(drop=True).rename(index=str)  # remove chromosome-start-end index
     return adata
 
 
@@ -337,7 +349,7 @@ def adata_atac_stop(adata_atac):
         ATAC-seq AnnData object whose var columns are ['chr', 'start', 'stop'].
     """
     adata = adata_atac.copy()
-    adata.var.rename(columns={"end": "stop"}, inplace=True)
+    adata.var = adata.var.rename(columns={"end": "stop"})
     return adata
 
 

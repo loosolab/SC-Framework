@@ -2,6 +2,7 @@
 
 import pytest
 import numpy as np
+import pandas as pd
 import os
 import sctoolbox.utils as utils
 import re
@@ -58,6 +59,36 @@ def unsorted_fragments():
     return os.path.join(ATAC_DATA_DIR, 'mm10_atac_fragments.bed')
 
 
+@pytest.fixture
+def adata_ensembl(random_adata):
+    """Return adata object with mouse Ensembl ids as var index.
+
+    Parameters
+    ----------
+    random_adata : anndata.AnnData
+        Shared synthetic-AnnData object from ``tests/conftest.py``.
+
+    Returns
+    -------
+    anndata.AnnData
+        AnnData object with Ensembl ids as var index.
+    """
+    random_adata.var_names = [f"ENSMUSG{i:011d}" for i in range(random_adata.n_vars)]
+    return random_adata
+
+
+@pytest.fixture
+def mock_biomart(adata_ensembl, mocker):
+    """Mock the Ensembl/biomart requests to resolve the ids of adata_ensembl offline."""
+    ids = list(adata_ensembl.var.index) + ["ENSMUSG99999999999"]  # plus an id not in adata
+    id_name_table = pd.DataFrame({"Gene stable ID": ids, "Gene name": [f"name{i}" for i in range(len(ids))]})
+
+    mocker.patch("apybiomart.find_datasets",
+                 return_value=pd.DataFrame({"Dataset_ID": ["hsapiens_gene_ensembl", "mmusculus_gene_ensembl"]}))
+    mocker.patch("apybiomart.query", return_value=id_name_table)
+    mocker.patch("requests.get", return_value=SimpleNamespace(status_code=200, url="http://www.ensembl.org/Mus_musculus/Gene"))
+
+
 # --------------------------- TESTS --------------------------------- #
 
 
@@ -76,7 +107,7 @@ def test_barcode_index(adata_atac):
     regex = re.compile(r'([ATCG]{8,16})')
     # remove barcode from index and add it to a column
     adata_atac.obs['barcode'] = adata_atac.obs.index
-    adata_atac.obs = adata_atac.obs.reset_index(drop=True)
+    adata_atac.obs = adata_atac.obs.reset_index(drop=True).rename(index=str)
     # get first index element
     first_index = str(adata_atac.obs.index[0])
     # check if the first index element is a barcode
@@ -115,6 +146,24 @@ def test_get_organism(mocker):
     assert utils.bioutils.get_organism("ENSG00000164690") == "Homo_sapiens"
 
 
+def test_convert_id_fill_missing_names(adata_mock, mocker):
+    """Test if convert_id() fills ids without a gene name with an empty string."""
+    adata = adata_mock.copy()
+    ids = list(adata.var.index)
+
+    # mock the biomart query: the first id has no name, the second is not found at all
+    id_name_table = pd.DataFrame({"Gene stable ID": ids[:-1],
+                                  "Gene name": [np.nan] + [f"name{i}" for i in range(1, len(ids) - 1)]})
+    mocker.patch("sctoolbox.utils.bioutils.gene_id_to_name", return_value=id_name_table)
+
+    utils.bioutils.convert_id(adata, index=True, name_col="Ensembl name", species="mmusculus")
+
+    assert "Ensembl name" in adata.var.columns
+    assert not adata.var["Ensembl name"].isna().any()
+    assert adata.var["Ensembl name"].iloc[0] == ""
+    assert adata.var["Ensembl name"].iloc[-1] == ""
+
+
 def test_overlap_two_bedfiles(bedfile, tmp_path):
     """Test overlap_two_bedfiles."""
 
@@ -145,88 +194,86 @@ def test_sort_bed(unsorted_fragments, tmp_path):
     assert utils.bioutils._bed_is_sorted(sorted_bedfile)
 
 
-# TODO
-# following tests are skipped due to occasional "No internet connection" error.
-# This may be related to too many requests in a short period of time.
-# Anyway, we should fix this by mocking apybiomart calls.
+def test_gene_id_to_name(adata_ensembl, mock_biomart):
+    """Test function gene_id_to_name()."""
 
-# def test_gene_id_to_name(adata2):
-#     """ Test function gene_id_to_name(). """
+    # invalid species
+    with pytest.raises(ValueError):
+        utils.bioutils.gene_id_to_name(ids=[], species="invalid")
 
-#     # invalid species
-#     with pytest.raises(ValueError):
-#         utils.gene_id_to_name(ids=[], species=None)
+    # invalid id
+    with pytest.raises(ValueError):
+        ids = list(adata_ensembl.var.index)
+        ids.append("invalid")
+        utils.bioutils.gene_id_to_name(ids=ids, species="mmusculus")
 
-#     # invalid id
-#     with pytest.raises(ValueError):
-#         ids = list(adata2.var.index)
-#         ids.append("invalid")
-#         utils.gene_id_to_name(ids=ids, species="mmusculus")
+    # valid call
+    id_name_table = utils.bioutils.gene_id_to_name(ids=list(adata_ensembl.var.index), species="mmusculus")
 
-#     # valid call
-#     id_name_table = utils.gene_id_to_name(ids=list(adata2.var.index), species="mmusculus")
+    assert isinstance(id_name_table, pd.DataFrame)
+    assert len(id_name_table) == len(adata_ensembl.var)  # assert all genes kept, unrelated ids removed
+    assert all(c in ["Gene stable ID", "Gene name"] for c in id_name_table.columns)  # assert correct column names
 
-#     assert isinstance(id_name_table, pd.DataFrame)
-#     assert len(id_name_table) == len(adata2.var)  # assert all genes kept
-#     assert all(c in ["Gene stable ID", "Gene name"] for c in id_name_table.columns)  # assert correct column names
 
-# def test_convert_id(adata2):
-#     """ Test convert_id() function. """
+def test_convert_id(adata_ensembl, mock_biomart):
+    """Test convert_id() function."""
 
-#     new_adata = adata2.copy()
-#     name_col = "Ensembl name"
-#     inv_name_col = "invalid"
+    new_adata = adata_ensembl.copy()
+    name_col = "Ensembl name"
+    inv_name_col = "invalid"
 
-#     # invalid parameter combination
-#     with pytest.raises(ValueError):
-#         utils.convert_id(adata=new_adata, id_col_name=None, index=False, name_col=name_col, species="mmusculus", inplace=False)
+    # invalid parameter combination
+    with pytest.raises(ValueError):
+        utils.bioutils.convert_id(adata=new_adata, id_col_name=None, index=False, name_col=name_col, species="mmusculus", inplace=False)
 
-#     # invalid column name
-#     with pytest.raises(ValueError):
-#         utils.convert_id(adata=new_adata, id_col_name=inv_name_col, name_col=name_col, species="mmusculus", inplace=False)
+    # invalid column name
+    with pytest.raises(ValueError):
+        utils.bioutils.convert_id(adata=new_adata, id_col_name=inv_name_col, name_col=name_col, species="mmusculus", inplace=False)
 
-#     # ids as index
-#     out_adata = utils.convert_id(adata=new_adata, index=True, name_col=name_col, species="mmusculus", inplace=False)
-#     assert name_col in out_adata.var.columns
+    # ids as index
+    out_adata = utils.bioutils.convert_id(adata=new_adata, index=True, name_col=name_col, species="mmusculus", inplace=False)
+    assert name_col in out_adata.var.columns
 
-#     # ids as column
-#     new_adata.var.reset_index(inplace=True)
-#     out_adata = utils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=False)
-#     assert name_col in out_adata.var.columns
+    # ids as column
+    new_adata.var = new_adata.var.reset_index().rename(index=str)
+    out_adata = utils.bioutils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=False)
+    assert name_col in out_adata.var.columns
 
-#     # not inplace
-#     assert name_col not in new_adata.var.columns
+    # not inplace
+    assert name_col not in new_adata.var.columns
 
-#     # inplace
-#     assert utils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=True) is None
-#     assert name_col in new_adata.var
+    # inplace
+    assert utils.bioutils.convert_id(adata=new_adata, id_col_name="index", name_col=name_col, species="mmusculus", inplace=True) is None
+    assert name_col in new_adata.var
 
-# def test_unify_genes_column(adata2):
-#     """ Test the unify_genes_column() function. """
 
-#     mixed_name = "mixed"
-#     name_col = "Gene name"
-#     new_col = "unified_names"
+def test_unify_genes_column(adata_ensembl, mock_biomart):
+    """Test the unify_genes_column() function."""
 
-#     # create mixed column
-#     utils.convert_id(adata2, index=True, name_col=name_col)
-#     mixed = [id if i % 2 == 0 else row[name_col] for i, (id, row) in enumerate(adata2.var.iterrows())]
-#     adata2.var[mixed_name] = mixed
+    mixed_name = "mixed"
+    name_col = "Gene name"
+    new_col = "unified_names"
 
-#     # invalid column
-#     with pytest.raises(ValueError):
-#         utils.unify_genes_column(adata2, column="invalid")
+    # create mixed column
+    utils.bioutils.convert_id(adata_ensembl, index=True, name_col=name_col)
+    mixed = [id if i % 2 == 0 else row[name_col] for i, (id, row) in enumerate(adata_ensembl.var.iterrows())]
+    adata_ensembl.var[mixed_name] = mixed
 
-#     # new column created
-#     assert new_col not in adata2.var.columns
-#     assert new_col in utils.unify_genes_column(adata2, column=mixed_name, unified_column=new_col, inplace=False).var.columns
+    # invalid column
+    with pytest.raises(ValueError):
+        utils.bioutils.unify_genes_column(adata_ensembl, column="invalid")
 
-#     # column overwrite is working
-#     utils.unify_genes_column(adata2, column=mixed_name, unified_column=mixed_name, inplace=True)
-#     assert any(adata2.var[mixed_name] != mixed)
+    # new column created
+    assert new_col not in adata_ensembl.var.columns
+    assert new_col in utils.bioutils.unify_genes_column(adata_ensembl, column=mixed_name, unified_column=new_col, inplace=False).var.columns
 
-#     # no Ensembl IDs in output column
-#     assert not any(adata2.var[mixed_name].str.startswith("ENS"))
+    # column overwrite is working
+    utils.bioutils.unify_genes_column(adata_ensembl, column=mixed_name, unified_column=mixed_name, inplace=True)
+    assert any(adata_ensembl.var[mixed_name] != mixed)
+
+    # no Ensembl IDs in output column
+    assert not any(adata_ensembl.var[mixed_name].str.startswith("ENS"))
+
 
 @pytest.mark.parametrize("var_map", ({}, {"Chromosome": "chr", "Start": "start", "End": "end"}))
 def test_peaks_to_bins(adata_atac, var_map):

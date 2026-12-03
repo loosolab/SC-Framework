@@ -2,6 +2,7 @@
 
 import os
 import glob
+from pathlib import Path
 
 
 ##############################################################################
@@ -81,12 +82,12 @@ page_headers = {}
 
 page_headers["plotting"] = ".. rubric:: Loading example data\n\n"
 page_headers["plotting"] += ".. plot ::\n\n"
-page_headers["plotting"] += "    " + open("plot_pre_code.py").read().replace("\n", "\n    ") + "\n\n"
+page_headers["plotting"] += "    " + Path("plot_pre_code.py").read_text().replace("\n", "\n    ") + "\n\n"
 page_headers["plotting"] += hline() + "\n"
 
 page_headers["utils"] = ".. rubric:: Setup\n\n"
 page_headers["utils"] += ".. exec_code ::\n\n"
-page_headers["utils"] += "    " + open("utils_pre_code.py").read().replace("\n", "\n    ") + "\n\n"
+page_headers["utils"] += "    " + Path("utils_pre_code.py").read_text().replace("\n", "\n    ") + "\n\n"
 page_headers["utils"] += hline() + "\n"
 
 

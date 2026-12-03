@@ -248,6 +248,7 @@ class SctoolboxConfig(object):
         # Setup logger
         self._logger = logging.getLogger("sctoolbox")
         self._logger.setLevel(logging.DEBUG)  # always log everything to logger, handlers will filter
+        self.close_logfile()  # close file handles before the handlers are dropped
         self._logger.handlers = []  # remove any existing handlers
         self._logger.propagate = False  # ensure no other handlers are used
 

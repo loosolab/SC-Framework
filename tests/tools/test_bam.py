@@ -212,6 +212,7 @@ def test_create_fragment_file_multiprocessing(tmp_path):
     n_fragments = []
     for nproc in [1, 4]:
         fragments_f = stb.create_fragment_file(bam=bam_f, nproc=nproc, outdir=str(tmp_path), barcode_tag=None, barcode_regex="[^.]*")  # homo_sapiens_liver has the barcode in the read name
-        n_fragments.append(len(open(fragments_f).readlines()))
+        with open(fragments_f) as f:
+            n_fragments.append(len(f.readlines()))
 
     assert len(set(n_fragments)) == 1

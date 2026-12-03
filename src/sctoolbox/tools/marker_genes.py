@@ -7,9 +7,8 @@ import importlib_resources
 import pandas as pd
 import numpy as np
 import scanpy as sc
-import itertools
-import warnings
 import anndata
+import itertools
 from pathlib import Path
 import matplotlib.pyplot as plt
 import deprecation
@@ -360,11 +359,7 @@ def run_rank_genes(adata: sc.AnnData,
         raise ValueError(f"Argument `variable={variable}` is not a valid column in `adata.var`.")
 
     if adata.obs[groupby].dtype.name != "category":
-        # adata may be passed as a view; this intended in-place cast otherwise
-        # triggers anndata's ImplicitModificationWarning
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-            adata.obs[groupby] = adata.obs[groupby].astype("category")
+        adata.obs[groupby] = adata.obs[groupby].astype("category")
 
     if "log1p" in adata.uns:
         adata.uns['log1p']['base'] = None  # hack for scanpy error; see https://github.com/scverse/scanpy/issues/2239#issuecomment-1104178881
@@ -379,19 +374,16 @@ def run_rank_genes(adata: sc.AnnData,
         # remove na
         adata_copy = adata_copy[:, ~adata_copy.var[variable].isna()].copy()
         # make the column unique same as .make_var_names_unique
-        adata_copy.var[variable] = sc.anndata.utils.make_index_unique(adata_copy.var[variable].astype(str), join="_")
+        adata_copy.var[variable] = anndata.utils.make_index_unique(adata_copy.var[variable].astype(str), join="_")
 
         # set the variable as index
-        adata_copy.var.set_index(variable, inplace=True)
+        adata_copy.var = adata_copy.var.set_index(variable)
 
-    # Catch ImplicitModificationWarning from scanpy
     params = {'method': 't-test',  # prevents warning message "Default of the method has been changed to 't-test' from 't-test_overestim_var'"
               'key_added': f'rank_genes_{groupby}'}  # set default key_added
     params.update(kwargs)
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, message="Trying to modify attribute.*")
-        sc.tl.rank_genes_groups(adata_copy, groupby=groupby, **params)
+    sc.tl.rank_genes_groups(adata_copy, groupby=groupby, **params)
 
     if variable is not None:
         # internally track the alternative index
@@ -405,12 +397,9 @@ def run_rank_genes(adata: sc.AnnData,
                                    key_added=f"{params['key_added']}_filtered"
                                    )
 
-    # ignore ImplicitModificationWarning
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-        # add the results to the original adata
-        adata.uns[params["key_added"]] = adata_copy.uns[params["key_added"]]
-        adata.uns[f"{params['key_added']}_filtered"] = adata_copy.uns[f"{params['key_added']}_filtered"]
+    # add the results to the original adata
+    adata.uns[params["key_added"]] = adata_copy.uns[params["key_added"]]
+    adata.uns[f"{params['key_added']}_filtered"] = adata_copy.uns[f"{params['key_added']}_filtered"]
 
 
 @deco.log_anndata
@@ -475,7 +464,7 @@ def pairwise_rank_genes(adata: sc.AnnData,
         logger.info(f"Calculating rank genes for contrast: {contrast}")
 
         # Get adata for contrast
-        adata_sub = adata[adata.obs[groupby].isin(contrast)]   # subset to contrast
+        adata_sub = adata[adata.obs[groupby].isin(contrast)].copy()  # subset to contrast; run_rank_genes writes to it
 
         # Run rank_genes_groups
         run_rank_genes(adata_sub, groupby=groupby, **kwargs)
@@ -486,7 +475,7 @@ def pairwise_rank_genes(adata: sc.AnnData,
         table = table_dict[c1]
 
         # Reorder columns
-        table.set_index("names", inplace=True)
+        table = table.set_index("names")
         columns = ["scores", "logfoldchanges", "pvals", "pvals_adj"]
         if use_fractions:
             columns += [c1 + "_fraction", c2 + "_fraction"]
@@ -580,8 +569,8 @@ def get_rank_genes_tables(adata: sc.AnnData,  # noqa: C901
     if "sctoolbox_params" in adata.uns[key] and "index" in adata.uns[key]["sctoolbox_params"]:
         adata = adata[:, ~adata.var[adata.uns[key]["sctoolbox_params"]["index"]].isna()].copy()  # remove na
         # make the column unique same as .make_var_names_unique
-        adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = sc.anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
-        adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"], inplace=True, drop=False)
+        adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
+        adata.var = adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"], drop=False)
 
     # Read structure in .uns to pandas dataframes
     tables = {}
@@ -598,7 +587,7 @@ def get_rank_genes_tables(adata: sc.AnnData,  # noqa: C901
         table = pd.DataFrame(data)
 
         # Remove any NaN genes (genes are set to NaN if 'filter_rank_genes_groups' was used)
-        table.dropna(inplace=True)
+        table = table.dropna()
 
         # Subset to n_genes if chosen
         if n_genes is not None:
@@ -647,7 +636,7 @@ def get_rank_genes_tables(adata: sc.AnnData,  # noqa: C901
 
             n_out_group = sum([n_cells_dict[other_group] if other_group in n_cells_dict else 0 for other_group in other_groups])  # sum of cells in other groups
             group_tables[group][out_group_name] = group_tables[group]["n_out_expr"] / n_out_group
-            group_tables[group].drop(columns=["n_expr", "n_out_expr"], inplace=True)
+            group_tables[group] = group_tables[group].drop(columns=["n_expr", "n_out_expr"])
 
     # Add additional columns to table
     if len(var_columns) > 0:
@@ -830,8 +819,8 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
 
     # Build sample_df
     sample_df = adata.obs[cols].reset_index(drop=True).drop_duplicates()
-    sample_df.set_index(sample_col, inplace=True)
-    sample_df.sort_index(inplace=True)
+    sample_df = sample_df.set_index(sample_col)
+    sample_df = sample_df.sort_index()
 
     # check if each sample has at most one condition, i.e. a n:1 relation
     multiple_relations = {}
@@ -919,7 +908,7 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
 
         # Rename and add to deseq_table
         df = ds.results_df
-        df.drop(columns=["lfcSE", "stat"], inplace=True)
+        df = df.drop(columns=["lfcSE", "stat"])
         df.columns = [C2 + "|" + C1 + "_" + col for col in df.columns]
         deseq_table = deseq_table.merge(df, left_index=True, right_index=True)
 
@@ -930,7 +919,7 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
 
     # Sort by p-value of first contrast
     C1, C2 = contrasts[0]
-    deseq_table.sort_values(by=C2 + "|" + C1 + "_pvalue", inplace=True)
+    deseq_table = deseq_table.sort_values(by=C2 + "|" + C1 + "_pvalue")
 
     # Add to adata uns
     utils.adata.add_uns_info(adata, "deseq_result", deseq_table)

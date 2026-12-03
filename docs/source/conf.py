@@ -16,6 +16,7 @@ import sys
 import glob
 import json
 import shutil
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath('.'))
 import build_api
@@ -113,8 +114,8 @@ plot_include_source = True
 plot_html_show_source_link = False
 plot_formats = [("png", 90)]
 plot_html_show_formats = False
-plot_pre_code = open("plot_pre_code.py").read()
-utils_pre_code = open("utils_pre_code.py").read()
+plot_pre_code = Path("plot_pre_code.py").read_text()
+utils_pre_code = Path("utils_pre_code.py").read_text()
 
 plot_rcparams = {'savefig.bbox': 'tight'}  # make sure plots are not cut off in the docs
 plot_apply_rcparams = True                 # if context option is used

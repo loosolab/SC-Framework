@@ -29,9 +29,7 @@ def adata(adata_h5ad):
     adata.obs["condition"] = np.random.choice(["C1", "C2"], size=adata.shape[0])
 
     # set gene names as index instead of ensemble ids
-    adata.var.reset_index(inplace=True)
-    adata.var['gene'] = adata.var['gene'].astype('str')
-    adata.var.set_index('gene', inplace=True)
+    adata.var = adata.var.reset_index().astype({'gene': 'str'}).set_index('gene')
     adata.var_names_make_unique()
 
     return adata

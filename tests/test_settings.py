@@ -92,8 +92,9 @@ def test_logfile_verbosity(tmp_path):
 
 
 @pytest.mark.parametrize("key, path", [(None, config_path_nokey), ("01", config_path)])
-def test_settings_from_config(key, path):
+def test_settings_from_config(key, path, tmp_path, monkeypatch):
     """Tests that the function is able to read the config yaml and and applies the settings."""
+    monkeypatch.chdir(tmp_path)  # relative log_file from the config resolves into tmp_path
     settings.settings_from_config(path, key=key)
     assert getattr(settings, "overwrite_log")
     assert getattr(settings, "log_file") == "pipeline_output/logs/01_log.txt"
@@ -112,18 +113,21 @@ def test_user_logging(tmp_path):
 
     settings.log_file = log_path
     logger.info("test_info")
-    assert "test_info" in open(settings.log_file).read()
+    with open(settings.log_file) as f:
+        assert "test_info" in f.read()
 
     # Set again to the same file
     settings.log_file = log_path
     logger.info("test_info2")
-    content = open(settings.log_file).read()
+    with open(settings.log_file) as f:
+        content = f.read()
     assert "test_info" in content  # check that the first log is still there
     assert "test_info2" in content
 
     # Set to overwrite the file
     settings.overwrite_log = True
     logger.info("test_info3")
-    content = open(settings.log_file).read()
+    with open(settings.log_file) as f:
+        content = f.read()
     assert "test_info2" not in content  # previous log was overwritten
     assert "test_info3" in content      # new log is there

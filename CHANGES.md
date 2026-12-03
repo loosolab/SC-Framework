@@ -4,6 +4,15 @@
 - add CITATION.cff, full publication reference, project resources, unified project description, repository roles and docs sitemap (#475)
 - maintain software authors in CITATION.cff so they propagate to Zenodo releases (#481)
 - add scheduled nightly pipeline on the latest release with status badge (#477)
+- fix deprecation and other warnings (e.g. pandas 3, tqdm, scipy) and audit warning suppressions (#478)
+- remove deprecated utils.creators functions and the python-gitlab dependency
+- fix crash on alternative gene name columns with scanpy >= 1.12 (sc.anndata removed)
+- re-enable the gene id conversion tests with mocked biomart requests
+- drop Python 3.9 support (scipy >= 1.15 requires Python >= 3.10)
+- remove dead code in predict_sex (anndata no longer stores np.matrix in X)
+
+### Changes to notebooks
+- replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
 
 ## 0.16.0 (16-11-2026)
 - add Palantir fate-probability projection, representative gene-trend panels, and report integration (!531)

@@ -237,7 +237,7 @@ def compare_two_conditons(df_cond_A: pd.DataFrame,
         return z, p
 
     # Join both correlation tables
-    df_cond = df_cond_A.join(df_cond_B, lsuffix='_A', rsuffix='_B')
+    df_cond = df_cond_A.merge(df_cond_B, how='left', left_index=True, right_index=True, suffixes=('_A', '_B'))
 
     # Compare both correlation coefficients
     df_cond['comparison z-score'], df_cond['comparison p-value'] = \

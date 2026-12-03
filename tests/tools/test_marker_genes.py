@@ -221,6 +221,17 @@ def test_run_rank_genes(adata, groupby):
     assert adata.uns[f"rank_genes_{groupby}_filtered"]
 
 
+def test_run_rank_genes_variable(adata):
+    """Test ranking on an alternative adata.var column with duplicates and the resulting tables."""
+
+    adata.var["symbol"] = ["dup", "dup"] + adata.var.index[2:].tolist()
+    mg.run_rank_genes(adata, groupby="condition", variable="symbol")
+    assert adata.uns["rank_genes_condition"]["sctoolbox_params"] == {"index": "symbol"}
+
+    tables = mg.get_rank_genes_tables(adata, key="rank_genes_condition")
+    assert len(tables) == 3
+
+
 def test_run_rank_genes_fail(adata):
     """Test if invalid input is caught."""
 

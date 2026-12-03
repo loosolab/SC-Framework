@@ -185,14 +185,16 @@ def match_barcodes(adata_mod1: sc.AnnData,
 
         # Add unique barcode IDs as indices to the two andata objects
         adata_mod1.obs["raw_barcode"] = raw_barcodes_mod1
-        adata_mod1.obs = adata_mod1.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod1", how="left")
+        obs = adata_mod1.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod1", how="left")
         # should be batch not sample column and only used if multiple batches?
-        adata_mod1.obs.index = adata_mod1.obs["barcode_id"] + "-" + adata_mod1.obs[sample_mod1].astype(str)
+        obs.index = obs["barcode_id"] + "-" + obs[sample_mod1].astype(str)
+        adata_mod1.obs = obs
 
         adata_mod2.obs["raw_barcode"] = raw_barcodes_mod2
-        adata_mod2.obs = adata_mod2.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod2", how="left")
+        obs = adata_mod2.obs.merge(bc_conversion, left_on="raw_barcode", right_on="mod2", how="left")
         # should be batch not sample column and only used if multiple batches?
-        adata_mod2.obs.index = adata_mod2.obs["barcode_id"] + "-" + adata_mod2.obs[sample_mod2].astype(str)
+        obs.index = obs["barcode_id"] + "-" + obs[sample_mod2].astype(str)
+        adata_mod2.obs = obs
     else:
         # Alter barcodes to match <cell tag>-<Sample> in both modalities
         adata_mod1.obs.index = pd.Series(raw_barcodes_mod1).values + "-" + adata_mod1.obs[sample_mod1].astype(str)
@@ -417,7 +419,9 @@ def cluster_comparison_data_frames(data_frame: pd.DataFrame,
     1. One that can be used to generate the heatmap for visualization.
     2. One for display of cluster comparison between modalities.
     3. One that can be used to generate the sankey diagram.
+
     The second matrix shows per column:
+
         - Cluster name from modality one as index.
         - Number of cells total assigned to modality 1 cluster.
         - A dictionary showing how many of the cells in modality 1 cluster have been assigned to each modality 2 cluster.
@@ -483,11 +487,9 @@ def cluster_comparison_data_frames(data_frame: pd.DataFrame,
     df_final["Cells_total"] = df_final.agg(lambda x: x["Cells_total"][0], axis=1)
 
     # Rename column with modality 2 clusters in heatmap data frame
-    df_heatmap.rename(columns={clustercols[1]: clusters_mod2},
-                      inplace=True)
+    df_heatmap = df_heatmap.rename(columns={clustercols[1]: clusters_mod2})
     # Fix column names in heatmap data frame
-    df_heatmap.rename(columns={df_heatmap.columns[0]: remove_suffix(df_heatmap.columns[0], "_cnts")},
-                      inplace=True)
+    df_heatmap = df_heatmap.rename(columns={df_heatmap.columns[0]: remove_suffix(df_heatmap.columns[0], "_cnts")})
 
     return df_heatmap, df_final, df_sankey
 

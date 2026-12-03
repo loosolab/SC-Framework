@@ -589,13 +589,10 @@ def boxplot(dt: pd.DataFrame,
         # TODO: check if ax is an ax object
         pass
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=FutureWarning, message="iteritems is deprecated*")
-
-        dt_melt = dt.melt()
-        ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
-        ax.set_xlabel("")
-        ax.set_ylabel("")
+    dt_melt = dt.melt()
+    ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
+    ax.set_xlabel("")
+    ax.set_ylabel("")
 
     if show_median:
         # From:
@@ -1082,7 +1079,7 @@ def plot_table(table: pd.DataFrame,  # noqa: C901
 
     # convert index to a normal column to gain width control
     if show_index:
-        table.reset_index(inplace=True)
+        table = table.reset_index()
 
     # font properties
     # fontsize (height of the characters) is defined as 1/72 inch

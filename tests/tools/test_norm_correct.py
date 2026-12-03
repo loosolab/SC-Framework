@@ -142,6 +142,7 @@ def test_batch_correction(adata_with_batch, method):
     # assert the returned adata is a different object
     # this is a workaround to test if the original adata was modified
     assert adata_with_batch is not adata_corrected
+    assert not adata_corrected.is_view
 
 
 @pytest.mark.parametrize("key", ["batch", ["batch", "batch2"]])

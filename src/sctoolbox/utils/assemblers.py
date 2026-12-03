@@ -185,9 +185,9 @@ def from_single_starsolo(path: str,
 
     # Add in velocity information
     logger.info("Adding velocity information from spliced/unspliced/ambiguous")
-    spliced = sparse.csr_matrix(mmread(spliced_f).transpose())
-    unspliced = sparse.csr_matrix(mmread(unspliced_f).transpose())
-    ambiguous = sparse.csr_matrix(mmread(ambiguous_f).transpose())
+    spliced = sparse.csr_matrix(mmread(spliced_f, spmatrix=False).transpose())
+    unspliced = sparse.csr_matrix(mmread(unspliced_f, spmatrix=False).transpose())
+    ambiguous = sparse.csr_matrix(mmread(ambiguous_f, spmatrix=False).transpose())
 
     adata.layers["spliced"] = spliced
     adata.layers["unspliced"] = unspliced

@@ -4,7 +4,6 @@ import numpy as np
 import scanpy as sc
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
-import warnings
 import muon as mu
 
 from beartype import beartype
@@ -116,9 +115,7 @@ def search_clustering_parameters(adata: sc.AnnData | mu.MuData,
 
         # Plot embedding
         title = f"Resolution: {res} (clusters: {n_clusters})\ncolumn name: {key_added}"
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=UserWarning, message="No data for colormapping provided via 'c'*")
-            sc.pl.embedding(adata, embedding, color=key_added, ax=axes[i], legend_loc="on data", title=title, show=False, **kwargs)
+        sc.pl.embedding(adata, embedding, color=key_added, ax=axes[i], legend_loc="on data", title=title, show=False, **kwargs)
 
     # Hide plots not filled in
     for ax in axes[len(resolutions):]:

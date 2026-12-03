@@ -1,156 +1,16 @@
 """Modules for creating files or directories."""
 
-import gitlab
-from getpass import getpass
-import warnings
 import re
-import time
 from github import Github, Auth
 from pathlib import Path
 import tqdm
 import requests
-
-import deprecation
-from sctoolbox import __version__
 
 from beartype import beartype
 from beartype.typing import Optional, Any, Literal
 
 from sctoolbox._settings import settings
 logger = settings.logger
-
-
-@deprecation.deprecated(deprecated_in="0.15.0", removed_in="0.17.0",
-                        current_version=__version__,
-                        details="Superseded by 'sctoolbox.utils.creators.github_download'.")
-@beartype
-def gitlab_download(internal_path: str,  # noqa: C901
-                    file_regex: str,
-                    host: str = "https://gitlab.gwdg.de/",
-                    repo: str = "sc_framework",
-                    branch: str = "main",
-                    commit: Optional[str] = None,
-                    out_path: str = "./",
-                    private: bool = False,
-                    load_token: str = str(Path.home() / ".gitlab_token"),
-                    save_token: str = str(Path.home() / ".gitlab_token"),
-                    overwrite: bool = False,
-                    max_calls: int = 5,
-                    period: int = 60) -> None:
-    """
-    Download file(s) from gitlab.
-
-    Parameters
-    ----------
-    internal_path : str
-        path to directory in repository
-    file_regex : str
-        regex for target file(s)
-    host : str, default 'https://gitlab.gwdg.de/'
-        Link to host
-    repo : str, default 'sc_framework'
-        Name of the repository
-    branch :  str, default 'main'
-        What branch to use
-    commit : Optional[str], default None
-        What commit to use, overwrites branch
-    out_path : str, default './'
-        Where the fike/dir should be downloaded to
-    private :  bool, default False
-        Set true if repo is private
-    load_token : str, default 'Path.home() / ".gitlab_token"'
-        Load token from file. Set to None for new token
-    save_token : str, default 'Path.home() / ".gitlab_token"'
-        Save token to file
-    overwrite : bool, default False
-        Overwrite file if it exists in the directory
-    max_calls : int, default 5
-        limit file download rate per period
-    period : int, default 60
-        period length in seconds
-
-    Raises
-    ------
-    ValueError
-        If repository is inaccessible.
-    """
-
-    token = None
-    if commit:
-        branch = commit
-
-    if private:
-        load_token_file = Path(load_token).is_file() if load_token else False
-        if load_token_file:
-            with open(load_token, 'r') as token_file:
-                token = token_file.readline().strip()
-        else:
-            token = getpass("Please enter your token: ")
-            if save_token:
-                with open(save_token, 'w') as token_file:
-                    token_file.write(token)
-
-    try:
-        gl = gitlab.Gitlab(host, private_token=token)
-        pl = gl.projects.list(search=repo)
-        if not pl:
-            raise ValueError("Could not find repository. Is the repository private?")
-        for p in pl:
-            if p.name == repo:
-                project = p
-                break
-
-        if not project:
-            raise ValueError("Repository not found")
-
-        items = project.repository_tree(path=internal_path, ref=branch)
-        for item in items:
-            if item["type"] != "blob" or not re.search(file_regex, item["name"]):
-                continue
-            out = Path(out_path) / item["name"]
-            if not out.is_file() or overwrite:
-                print(f"Downloading: {item['name']}")
-                time.sleep(period / max_calls)
-                with open(out, 'wb') as f:
-                    project.files.raw(file_path=item["path"], ref=branch, streamed=True, action=f.write)
-            else:
-                warnings.warn("File already exists. Use overwrite parameter to overwrite file.")
-    except Exception as e:
-        print("Error:", e)
-
-
-@deprecation.deprecated(deprecated_in="0.15.0", removed_in="0.17.0",
-                        current_version=__version__,
-                        details="Use `sctoolbox.utils.creators.add_analysis` instead.")
-@beartype
-def setup_experiment(dest: str,
-                     dirs: list[str] = ["raw", "preprocessing", "Analysis"]) -> None:
-    """
-    Create initial folder structure.
-
-    Parameters
-    ----------
-    dest : str
-        Path to new experiment
-    dirs : list[str], default ['raw', 'preprocessing', 'Analysis']
-        Internal folders to create
-
-    Raises
-    ------
-    Exception
-        If directory exists.
-    """
-
-    print("Setting up experiment:")
-    if Path(dest).exists():
-        raise Exception(f"Directory '{dest}' already exists. "
-                        + "Please make sure you are not going to "
-                        + "overwrite an existing project. Exiting..")
-
-    for dir in dirs:
-        path_to_build = Path(dest) / dir
-        path_to_build.mkdir(parents=True, exist_ok=True)
-        print(f"Build: {path_to_build}")
 
 
 @beartype
@@ -235,44 +95,6 @@ def add_analysis(dest: str,
     # add an empty notes file
     if notes:
         (run_path / notes).touch()
-
-
-@deprecation.deprecated(deprecated_in="0.15.0", removed_in="0.17.0",
-                        current_version=__version__,
-                        details="No longer required.")
-@beartype
-def build_notebooks_regex(starts_with: int) -> str:
-    """
-    Build regex for notebooks starting with given number.
-
-    Note: Only works up to 89. If we reach notebook 90 this function needs to be adjusted.
-
-    Parameters
-    ----------
-    starts_with : int
-        Starting number
-
-    Returns
-    -------
-    str
-        notebook regex
-
-    Raises
-    ------
-    ValueError
-        If `starts_with` is < 1 or > 89.
-    """
-
-    if starts_with < 1:
-        raise ValueError("starts_with needs to be at least 1")
-    elif 1 <= starts_with < 10:
-        regex = f"[0]*[1-9]?[{starts_with}-9].*.ipynb"
-    elif 10 <= starts_with < 90:
-        regex = f"[0]*([{str(starts_with)[0]}][{str(starts_with)[1]}-9]|[{str(starts_with + 10)[0]}-9][0-9]).*.ipynb"
-    else:
-        # Needs change if we ever reach 90+ Notebooks
-        raise ValueError("starts_with needs to be lower than 90")
-    return regex
 
 
 @beartype

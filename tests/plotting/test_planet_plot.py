@@ -55,7 +55,7 @@ def adata_planet_plot():
     # we make all 4 combinations of (category1, category2) appear equal no of times
     category1 = ['A'] * 100 + ['B'] * 100
     category2 = ['a'] * 50 + ['b'] * 50 + ['a'] * 50 + ['b'] * 50
-    df = pd.DataFrame({'category1': category1, 'category2': category2})
+    df = pd.DataFrame({'category1': category1, 'category2': category2}, index=adata.obs_names)
 
     # next we create 6 obs columns that each contain single 1 fore each category combination
     for i in range(6):
@@ -135,6 +135,23 @@ def test_genes_aggregator(aggregator, to_aggregate, expected_output):
     # since we know it returns a single aggregate value
     agg_val = agg_val.values[0]
     assert np.isclose(agg_val, expected_output, rtol=0.01)
+
+
+def test_planet_plot_anndata_preprocess_duplicate_symbols(adata_planet_plot):
+    """Test planet plot preprocess with duplicated gene_symbols."""
+    adata = adata_planet_plot.copy()
+    adata.var["sym"] = ["dup", "dup"] + adata.var_names[2:].tolist()
+
+    plot_vars = pp.planet_plot_anndata_preprocess(
+        adata=adata,
+        x_col=_X_COL,
+        y_col=_Y_COL,
+        input_layer=_INPUT_LAYER,
+        genes=["dup_1", adata.var_names[2]],
+        gene_symbols="sym",
+    )
+
+    assert len(plot_vars) == 4
 
 
 def test_planet_plot_anndata_preprocess(adata_planet_plot):

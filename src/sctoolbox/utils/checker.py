@@ -252,7 +252,7 @@ def var_column_to_index(adata: sc.AnnData,  # noqa: C901
 
                     # Set the new index
                     adata.var['new_index'] = new_index
-                    adata.var.set_index('new_index', inplace=True)
+                    adata.var = adata.var.set_index('new_index')
             else:
                 raise ValueError("coordinate cols must be a string or a list of strings")
     else:
@@ -322,7 +322,7 @@ def _var_index_from_single_col(adata: sc.AnnData,
             new_index.append(re.search(coordinate_pattern, line).group(0))
         adata.var['new_index'] = new_index
         # set the new index
-        adata.var.set_index('new_index', inplace=True)
+        adata.var = adata.var.set_index('new_index')
 
 
 @beartype
@@ -529,8 +529,7 @@ def var_index_to_column(adata: sc.AnnData,
             else:
                 raise ValueError("Index does not match the format *_start_stop or *:start-stop. Please check your index.")
 
-        adata.var.drop(coordinate_columns, axis=1,
-                       errors='ignore', inplace=True)
+        adata.var = adata.var.drop(coordinate_columns, axis=1, errors='ignore')
 
         adata.var.insert(0, coordinate_columns[2], peak_end_list)
         adata.var.insert(0, coordinate_columns[1], peak_start_list)
