@@ -191,6 +191,29 @@ def test_prepare_denis_unknown_group(tobias_config, tmp_path, kwargs):
     assert not output.exists()
 
 
+def test_prepare_denis_relative_paths(tobias_config, tmp_path, monkeypatch):
+    """Test relative paths in a TOBIAS config resolve against the yaml directory, not the cwd."""
+
+    conf = load_yaml(tobias_config)
+    conf["run_info"]["output"] = "tobias_output"
+    conf["run_info"]["fasta"] = "genome.fa"
+    conf["run_info"]["gtf"] = "genes.gtf"
+    with open(tobias_config, "w") as f:
+        yaml.dump(conf, f)
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"), groups=["Bcell"])
+    yml = load_yaml(configs[0])
+
+    assert yml["footprint"]["score_bigwig"] == str(tmp_path / "tobias_output" / "footprinting" / "Bcell_footprints.bw")
+    assert yml["footprint"]["peak_bed"] == str(tmp_path / "tobias_output" / "peak_calling" / "all_merged.bed")
+    assert yml["footprint"]["genome_fasta"] == str(tmp_path / "genome.fa")
+    assert yml["annotation"]["gtf"] == str(tmp_path / "genes.gtf")
+
+
 def test_prepare_denis_missing_files(tobias_config, tmp_path, caplog, add_logger_handler):
     """Test prepare_denis warns about missing input files."""
 
