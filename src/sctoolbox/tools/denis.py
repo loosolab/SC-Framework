@@ -1,5 +1,8 @@
 """Tools for DENIS usage."""
 import yaml
+import os
+
+import sctoolbox.utils as utils
 
 from beartype import beartype
 from beartype.typing import Optional, Union
@@ -132,3 +135,129 @@ def write_DENIS_config(out_path: str,
         yaml.dump(data, f, Dumper=_SpaceDumper, default_flow_style=False, sort_keys=False)
 
     logger.info(f"Wrote DENIS config yaml to '{out_path}'")
+
+
+@beartype
+def prepare_denis(tobias_config: str,  # noqa: C901
+                  output: str,
+                  groups: Optional[list[str]] = None,
+                  comparisons: Optional[list[tuple[str, str]]] = None,
+                  motif_file: Optional[str] = None,
+                  gtf: Optional[str] = None,
+                  email: Optional[str] = None,
+                  fasta: Optional[str] = None,
+                  tobias_output: Optional[str] = None,
+                  threads: Optional[int] = None,
+                  **overrides: dict) -> list[str]:
+    """
+    Prepare DENIS runs from the output of a TOBIAS run.
+
+    Writes one `DENIS <https://github.com/loosolab/denis>`_ config per group and per comparison, based on the footprint
+    scores, peaks and motifs of a finished TOBIAS run. Each config is written to ``<output>/<run>/config.yml``,
+    where ``<run>`` is the group name or ``<A>_vs_<B>`` for a comparison, and ``<output>/<run>`` is the output directory
+    of that DENIS run. Missing input files are reported as a warning, so the configs can be written before TOBIAS has finished.
+
+    Parameters
+    ----------
+    tobias_config : str
+        Path to the TOBIAS config yaml. Relative paths in the config are resolved against the directory of the yaml.
+    output : str
+        Directory to write the DENIS configs to.
+    groups : Optional[list[str]], default None
+        TOBIAS conditions (keys of ``data`` in the TOBIAS config) to run DENIS on. If None, all conditions are used.
+    comparisons : Optional[list[tuple[str, str]]], default None
+        Pairs of TOBIAS conditions to run DENIS with differential scoring on.
+        A pair ``(A, B)`` finds footprints unique to or stronger in A than in B, so the order matters: ``(B, A)`` finds those of B.
+        If None, no comparison is run.
+    motif_file : Optional[str], default None
+        Path to a file of known motifs. If None, ``<tobias output>/motifs/all_motifs.txt`` is used.
+    gtf : Optional[str], default None
+        Path to gtf file. If None, the gtf of the TOBIAS config is used.
+    email : Optional[str], default None
+        Email needed to fetch NCBI data. If None, the GO enrichment is skipped.
+    fasta : Optional[str], default None
+        Path to the genome fasta file. If None, the fasta of the TOBIAS config is used.
+    tobias_output : Optional[str], default None
+        Path to the TOBIAS output directory. If None, the output of the TOBIAS config is used.
+    threads : Optional[int], default None
+        Number of threads to use. Set None to use settings.get_threads.
+    **overrides : dict
+        Change any other DENIS parameter in all configs. See ``**overrides`` of :func:`write_DENIS_config`.
+
+    Returns
+    -------
+    list[str]
+        Absolute paths to the written DENIS config files.
+
+    Raises
+    ------
+    ValueError
+        If a name in groups or comparisons is not a condition of the TOBIAS config.
+    """
+    with open(tobias_config) as f:
+        tobias_conf = yaml.safe_load(f)
+
+    # Take paths from the TOBIAS config unless given, relative paths are resolved against its directory
+    config_dir = os.path.dirname(os.path.abspath(tobias_config))
+    run_info = tobias_conf["run_info"]
+
+    if tobias_output is None:
+        tobias_output = os.path.join(config_dir, run_info["output"])
+    if fasta is None:
+        fasta = os.path.join(config_dir, run_info["fasta"])
+    if gtf is None and run_info.get("gtf"):
+        gtf = os.path.join(config_dir, run_info["gtf"])
+    if motif_file is None:
+        motif_file = os.path.join(tobias_output, "motifs", "all_motifs.txt")
+
+    # Make paths absolute
+    tobias_output = os.path.abspath(tobias_output)
+    fasta = os.path.abspath(fasta)
+    motif_file = os.path.abspath(motif_file)
+    if gtf is not None:
+        gtf = os.path.abspath(gtf)
+    output = os.path.abspath(output)
+
+    # Validate groups and comparisons
+    conditions = list(tobias_conf["data"])
+    if groups is None:
+        groups = conditions
+    if comparisons is None:
+        comparisons = []
+
+    unknown = [name for name in groups + [name for pair in comparisons for name in pair] if name not in conditions]
+    if unknown:
+        raise ValueError(f"Unknown TOBIAS condition(s): {unknown}. Valid conditions are: {conditions}")
+
+    # Collect the input files
+    bigwigs = {cond: os.path.join(tobias_output, "footprinting", f"{cond}_footprints.bw") for cond in conditions}
+    peak_bed = os.path.join(tobias_output, "peak_calling", "all_merged.bed")
+
+    used = set(groups) | {name for pair in comparisons for name in pair}
+    for path in [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed, motif_file]:
+        if not os.path.exists(path):
+            logger.warning(f"Input file '{path}' does not exist. Make sure it is present before running DENIS.")
+
+    # Write one config per group and comparison
+    runs = {group: bigwigs[group] for group in groups}
+    runs.update({f"{a}_vs_{b}": [bigwigs[a], bigwigs[b]] for a, b in comparisons})
+
+    configs = []
+    for run, score_bigwig in runs.items():
+        run_output = os.path.join(output, run)
+        config_path = os.path.join(run_output, "config.yml")
+        utils.io.create_dir(config_path)
+
+        write_DENIS_config(config_path,
+                           score_bigwig=score_bigwig,
+                           peak_bed=peak_bed,
+                           genome_fasta=fasta,
+                           output=run_output,
+                           motif_file=motif_file,
+                           gtf=gtf,
+                           email=email,
+                           threads=threads,
+                           **overrides)
+        configs.append(config_path)
+
+    return configs
