@@ -223,13 +223,26 @@ def test_github_download_repo_reuse(populated, mock_download, caplog, add_logger
     _, mock_get = mock_download()
 
     with add_logger_handler(creator.logger, caplog.handler):
-        with caplog.at_level(logging.INFO):
+        with caplog.at_level(logging.WARNING):
             result = creator.github_download_repo("owner/repo", outpath=str(populated))
 
     assert result == str(populated)
     mock_get.assert_not_called()
     assert os.listdir(populated) == ["old.txt"]
-    assert any("reus" in m for m in caplog.messages)
+    assert any("reused" in m and "overwrite=True" in m for m in caplog.messages)
+
+
+def test_github_download_repo_outpath_file(tmp_path, mock_download):
+    """Test that a file at outpath raises before downloading."""
+    repo_, mock_get = mock_download()
+    outpath = tmp_path / "repo"
+    outpath.write_text("not a folder")
+
+    with pytest.raises(ValueError):
+        creator.github_download_repo("owner/repo", outpath=str(outpath))
+
+    repo_.get_archive_link.assert_not_called()
+    mock_get.assert_not_called()
 
 
 def test_github_download_repo_empty_outpath(tmp_path, mock_download):
@@ -263,6 +276,9 @@ def test_github_download_repo_overwrite(populated, mock_download):
     (f"{TOP}/fifo", tarfile.FIFOTYPE, ""),
     [(f"{TOP}/up", tarfile.SYMTYPE, "."), (f"{TOP}/up/evil.txt", b"evil")],
     [(f"{TOP}/here", tarfile.SYMTYPE, "."), (f"{TOP}/parent", tarfile.SYMTYPE, "here/..")],
+    # ".." inside the folder hides a path through the symlink a/b/l2
+    [(f"{TOP}/x", tarfile.DIRTYPE, ""), (f"{TOP}/a/b/l2", tarfile.SYMTYPE, "../.."),
+     (f"{TOP}/x/../a/b/l2/../evil.txt", b"evil")],
 ])
 def test_github_download_repo_unsafe(tmp_path, populated, mock_download, member):
     """Test that unsafe tarball members are rejected without changing an existing checkout."""

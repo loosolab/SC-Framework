@@ -222,7 +222,8 @@ def github_download_repo(repo: str,
     Raises
     ------
     ValueError
-        If `outpath` is None and `sctoolbox.settings.repo_dir` is not set, or if the archive contains a member that would be written outside of `outpath` or is no regular file, directory or link.
+        If `outpath` is None and `sctoolbox.settings.repo_dir` is not set, if `outpath` exists but is not a folder,
+        or if the archive contains a member that contains '..', would be written outside of `outpath` or is no regular file, directory or link.
     """
     if outpath is None:
         if not settings.repo_dir:
@@ -230,9 +231,13 @@ def github_download_repo(repo: str,
         outpath = settings.repo_dir
     outpath = os.path.abspath(outpath)
 
+    if os.path.exists(outpath) and not os.path.isdir(outpath):
+        raise ValueError(f"{outpath} exists but is not a folder.")
+
     # reuse an existing download
     if os.path.isdir(outpath) and os.listdir(outpath) and not overwrite:
-        logger.info(f"{outpath} is not empty. Reusing the existing repository. Set overwrite=True to download again.")
+        logger.warning(f"{outpath} already exists and is reused. It may not match the requested version. "
+                       "Set overwrite=True to make sure the right version is downloaded.")
         return outpath
 
     with Github(auth=_github_auth(access_token)) as github:
@@ -302,7 +307,8 @@ def _strip_tar_members(tar: tarfile.TarFile, root: str) -> list[tarfile.TarInfo]
     Raises
     ------
     ValueError
-        If a member or its link target lies outside of `root`, or if a member is no regular file, directory or link.
+        If a member name or hardlink target contains '..', if a member or its link target lies outside of `root`,
+        or if a member is no regular file, directory or link.
     """
     # a path through a symlink can escape although it looks inside; git never stores files below a symlink
     symlinks = {PurePosixPath(m.name).parts[1:] for m in tar.getmembers() if m.issym()}
@@ -312,6 +318,10 @@ def _strip_tar_members(tar: tarfile.TarFile, root: str) -> list[tarfile.TarInfo]
         parts = PurePosixPath(member.name).parts[1:]  # strip the top-level folder
         if not parts:
             continue
+
+        # git never stores "..", so a member using it is crafted to hide a path through a symlink
+        if ".." in parts or (member.islnk() and ".." in PurePosixPath(member.linkname).parts):
+            raise ValueError(f"Archive member {member.name} contains '..' and is rejected.")
 
         if not _is_inside(parts, root, symlinks):
             raise ValueError(f"Archive member {member.name} would be written outside of the repository folder.")
