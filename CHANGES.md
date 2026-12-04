@@ -15,6 +15,7 @@
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
 - add DENIS notebook as follow-up to TOBIAS (#474)
+- add repository download section to the TOBIAS notebook (#474)
 
 ## 0.16.0 (16-11-2026)
 - add Palantir fate-probability projection, representative gene-trend panels, and report integration (!531)
