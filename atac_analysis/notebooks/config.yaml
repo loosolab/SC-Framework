@@ -33,12 +33,14 @@
   adata_output_dir: "../adatas/"
   log_file: "../logs/tobias_log.txt"
   overwrite_log: True
+  repo_dir: "../repositories/TOBIAS_snakemake"
 
 "0A2":
   adata_input_dir: "../adatas/"
   adata_output_dir: "../adatas/"
   log_file: "../logs/denis_log.txt"
   overwrite_log: True
+  repo_dir: "../repositories/denis"
 
 "GSEA":
   adata_input_dir: "../adatas/"
