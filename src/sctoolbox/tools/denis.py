@@ -180,10 +180,10 @@ def prepare_denis(tobias_config: Optional[str] = None,  # noqa: C901
         If None, no comparison is run.
     motif_file : Optional[str], default None
         Path to a file of known motifs. If None, ``<tobias output>/motifs/all_motifs.txt`` is used.
-        Without ``tobias_config`` it is left unset, so the extraction of unknown footprints is skipped.
+        Without ``tobias_config`` or if set to ``""``, it is left unset, so the extraction of unknown footprints is skipped.
     gtf : Optional[str], default None
         Path to gtf file. If None, the gtf of the TOBIAS config is used.
-        Without ``tobias_config`` it is left unset, so the annotation is skipped.
+        Without ``tobias_config`` or if set to ``""``, it is left unset, so the annotation is skipped.
     email : Optional[str], default None
         Email needed to fetch NCBI data. If None, the GO enrichment is skipped.
     fasta : Optional[str], default None
@@ -246,9 +246,10 @@ def prepare_denis(tobias_config: Optional[str] = None,  # noqa: C901
     bigwigs = {cond: os.path.abspath(path) for cond, path in bigwigs.items()}
     peak_bed = os.path.abspath(peak_bed)
     fasta = os.path.abspath(fasta)
-    if motif_file is not None:
+    # an empty string skips the motif file or gtf and is kept as is
+    if motif_file:
         motif_file = os.path.abspath(motif_file)
-    if gtf is not None:
+    if gtf:
         gtf = os.path.abspath(gtf)
     output = os.path.abspath(output)
 
@@ -281,7 +282,7 @@ def prepare_denis(tobias_config: Optional[str] = None,  # noqa: C901
     # Check the input files
     used = set(groups) | {name for pair in comparisons for name in pair}
     input_files = [bigwigs[cond] for cond in conditions if cond in used] + [peak_bed, fasta]
-    input_files += [path for path in [motif_file, gtf] if path is not None]
+    input_files += [path for path in [motif_file, gtf] if path]
     for path in input_files:
         if not os.path.exists(path):
             logger.warning(f"Input file '{path}' does not exist. Make sure it is present before running DENIS.")

@@ -277,6 +277,21 @@ def test_prepare_denis_peaks_gtf(tobias_config, tmp_path):
     assert load_yaml(configs[0])["annotation"]["gtf"] == str(gtf)
 
 
+def test_prepare_denis_skip_motif_gtf(tobias_config, tmp_path, caplog, add_logger_handler):
+    """Test an empty motif file and gtf skip the TOBIAS defaults and their file check."""
+
+    with add_logger_handler(denis.logger, caplog.handler):
+        configs = denis.prepare_denis(tobias_config, str(tmp_path / "denis"), groups=["Bcell"],
+                                      motif_file="", gtf="")
+
+    yml = load_yaml(configs[0])
+    assert yml["footprint"]["motif_file"] == ""
+    assert yml["annotation"]["gtf"] == ""
+
+    warnings = [msg for _, level, msg in caplog.record_tuples if level == logging.WARNING]
+    assert not any("all_motifs.txt" in msg or "genes.gtf" in msg for msg in warnings)
+
+
 def test_prepare_denis_gz_fasta(tobias_config, tmp_path, caplog, add_logger_handler):
     """Test a gzipped fasta is decompressed once and reused."""
 
