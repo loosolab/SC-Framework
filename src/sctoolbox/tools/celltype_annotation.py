@@ -584,11 +584,9 @@ def _celltypist_input(adata: sc.AnnData,
     subset = matrix[:1000]
     if issparse(subset):
         is_counts = utils.checker.is_integer_array(subset.data)
-        row_sums = np.asarray(subset.expm1().sum(axis=1)).ravel()
     else:
         subset = np.asarray(subset)
         is_counts = utils.checker.is_integer_array(subset)
-        row_sums = np.expm1(subset).sum(axis=1)
 
     celltypist_adata = sc.AnnData(X=matrix.astype(np.float32),  # astype copies, so adata stays untouched
                                   obs=pd.DataFrame(index=adata.obs_names),
@@ -598,7 +596,11 @@ def _celltypist_input(adata: sc.AnnData,
         logger.info("Found raw counts. Normalizing to 10,000 counts per cell and log1p transforming for CellTypist.")
         sc.pp.normalize_total(celltypist_adata, target_sum=1e4)
         sc.pp.log1p(celltypist_adata)
-    elif not np.allclose(row_sums, 1e4, rtol=1e-3):
+        return celltypist_adata
+
+    # expm1 only after the counts check: it overflows on counts
+    row_sums = np.asarray(subset.expm1().sum(axis=1)).ravel() if issparse(subset) else np.expm1(subset).sum(axis=1)
+    if not np.allclose(row_sums, 1e4, rtol=1e-3):
         raise ValueError("CellTypist input must be either raw integer counts or log1p normalized to 10,000 counts per cell. "
                          "Please select a matching layer with the 'layer' parameter.")
 

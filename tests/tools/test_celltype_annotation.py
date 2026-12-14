@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -233,7 +234,9 @@ def test_celltypist_input_counts(pbmc_labelled):
     adata = pbmc_labelled.copy()
     before = adata.X.toarray()
 
-    result = celltype_annotation._celltypist_input(adata)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # e.g. expm1 overflow on counts
+        result = celltype_annotation._celltypist_input(adata)
 
     assert np.expm1(result.X[0].toarray()).sum() == pytest.approx(1e4, rel=1e-3)
     assert np.array_equal(adata.X.toarray(), before)
