@@ -75,6 +75,25 @@ def celltypist_model(pbmc_labelled, tmp_path_factory):
     return path
 
 
+@pytest.fixture
+def scanvi_split(pbmc_labelled):
+    """Split pbmc_labelled into a labelled reference and an unlabelled query.
+
+    Returns
+    -------
+    tuple[anndata.AnnData, anndata.AnnData]
+        The query (last 150 cells, no labels) and the reference (first 250 cells).
+    """
+    reference = pbmc_labelled[:250].copy()
+    query = pbmc_labelled[250:].copy()
+    query.obs = query.obs.drop(columns=["celltype", "cluster"])
+
+    return query, reference
+
+
+SCANVI_EPOCHS = {"scvi_epochs": 2, "scanvi_epochs": 2, "query_epochs": 2}
+
+
 # --------------------------- TESTS --------------------------------- #
 
 
@@ -339,3 +358,92 @@ def test_lazy_imports():
     result = subprocess.run([sys.executable, "-c", code], check=False)
 
     assert result.returncode == 0
+
+
+def test_run_scanvi(scanvi_split):
+    """Test run_scanvi adds labels and probabilities without changing the data."""
+    query, reference = scanvi_split
+    query_X, query_var_names = query.X.copy(), query.var_names.copy()
+    ref_X, ref_var_names, ref_obs_columns = reference.X.copy(), reference.var_names.copy(), list(reference.obs.columns)
+
+    assert celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS) is None
+
+    labels = query.obs["scANVI_pred_celltype"]
+    assert labels.notna().all()
+    assert len(labels) == query.n_obs
+    assert set(labels) <= set(reference.obs["celltype"])
+    assert query.obs["scANVI_pred_celltype_probability"].between(0, 1).all()
+
+    assert (query.X != query_X).nnz == 0
+    assert query.var_names.equals(query_var_names)
+
+    assert (reference.X != ref_X).nnz == 0
+    assert reference.var_names.equals(ref_var_names)
+    assert list(reference.obs.columns) == ref_obs_columns
+
+
+@pytest.mark.parametrize("case", ["path", "extra_genes", "batch_column"])
+def test_run_scanvi_inputs(scanvi_split, tmp_path, case):
+    """Test run_scanvi with a reference path, extra query genes and a batch column."""
+    query, reference = scanvi_split
+    kwargs = {}
+
+    if case == "path":
+        path = str(tmp_path / "reference.h5ad")
+        reference.write_h5ad(path)
+        reference = path
+    elif case == "extra_genes":
+        reference = reference[:, 100:].copy()  # the query keeps genes the reference lacks
+    else:
+        query.obs["batch"] = np.where(np.arange(query.n_obs) % 2, "a", "b")
+        reference.obs["batch"] = np.where(np.arange(reference.n_obs) % 2, "a", "b")
+        kwargs["batch_column"] = "batch"
+
+    celltype_annotation.run_scanvi(query, reference, "celltype", **kwargs, **SCANVI_EPOCHS)
+
+    assert query.obs["scANVI_pred_celltype"].notna().all()
+    assert query.obs["scANVI_pred_celltype_probability"].between(0, 1).all()
+
+
+@pytest.mark.parametrize("kwargs", [{"label_column": "missing"},
+                                    {"layer": "missing"},
+                                    {"reference_layer": "missing"},
+                                    {"batch_column": "cluster"}])  # only in the reference
+def test_run_scanvi_missing_key(scanvi_split, kwargs):
+    """Test run_scanvi raises KeyError for missing columns and layers."""
+    query, reference = scanvi_split
+    kwargs = {"label_column": "celltype"} | kwargs
+
+    with pytest.raises(KeyError):
+        celltype_annotation.run_scanvi(query, reference, **kwargs)
+
+
+def test_run_scanvi_no_shared_genes(scanvi_split):
+    """Test run_scanvi raises ValueError if the reference shares no genes with the query."""
+    query, reference = scanvi_split
+    reference.var_names = [f"renamed_{name}" for name in reference.var_names]
+
+    with pytest.raises(ValueError):
+        celltype_annotation.run_scanvi(query, reference, "celltype")
+
+
+def test_run_scanvi_no_cwd_residue(scanvi_split, monkeypatch, tmp_path):
+    """Test run_scanvi leaves no files in the working directory."""
+    monkeypatch.chdir(tmp_path)
+    query, reference = scanvi_split
+
+    celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_run_scanvi_reference_labels_only(scanvi_split):
+    """Test run_scanvi only predicts labels present in the reference."""
+    query, reference = scanvi_split
+    removed = reference.obs["celltype"].value_counts().index[0]
+    reference = reference[reference.obs["celltype"] != removed].copy()
+    reference.obs["celltype"] = reference.obs["celltype"].cat.add_categories([removed])  # keep it as an unused category
+
+    celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS)
+
+    assert removed not in set(query.obs["scANVI_pred_celltype"])

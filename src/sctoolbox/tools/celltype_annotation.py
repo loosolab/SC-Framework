@@ -701,6 +701,120 @@ def run_celltypist(adata: sc.AnnData,
     logger.info(f"Added CellTypist predictions to adata.obs columns: {list(columns)}")
 
 
+@deco.log_anndata
+@beartype
+def run_scanvi(adata: sc.AnnData,
+               reference: sc.AnnData | str,
+               label_column: str,
+               layer: Optional[str] = None,
+               reference_layer: Optional[str] = None,
+               batch_column: Optional[str] = None,
+               column_added: str = "scANVI_pred_celltype",
+               scvi_epochs: Optional[int] = None,
+               scanvi_epochs: Optional[int] = None,
+               query_epochs: Optional[int] = None) -> None:
+    """
+    Transfer cell type labels from an annotated reference with scANVI.
+
+    Training follows the scArches approach: a scVI model and then a scANVI model are trained
+    on the reference only. The scANVI model is then adapted to the query and predicts its cell types.
+    Labels therefore come from the reference only.
+
+    The predictions are added to adata.obs in place:
+    - '<column_added>': the predicted cell type per cell
+    - '<column_added>_probability': the highest probability per cell
+
+    Apart from these columns, adata and reference are not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated (the query). The chosen matrix must contain raw counts.
+    reference : sc.AnnData | str
+        Annotated reference adata object or path to an .h5ad file. The chosen matrix must contain raw counts.
+        Only genes shared with adata are used, so a reference subset to highly variable genes speeds up training.
+    label_column : str
+        Name of the reference.obs column with the cell type labels.
+    layer : Optional[str], default None
+        Name of the adata layer with the counts. If None, adata.X is used.
+    reference_layer : Optional[str], default None
+        Name of the reference layer with the counts. If None, reference.X is used.
+    batch_column : Optional[str], default None
+        Name of a batch column present in adata.obs and reference.obs.
+        If None, the dataset of origin (reference or query) is used as batch.
+    column_added : str, default "scANVI_pred_celltype"
+        Name of the adata.obs column the predictions are added to.
+    scvi_epochs : Optional[int], default None
+        Number of epochs to train the scVI model on the reference. If None, scvi-tools chooses the number.
+    scanvi_epochs : Optional[int], default None
+        Number of epochs to train the scANVI model on the reference. If None, scvi-tools chooses the number.
+    query_epochs : Optional[int], default None
+        Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
+
+    Raises
+    ------
+    KeyError
+        1. If label_column is not in reference.obs.
+        2. If layer is not in adata.layers or reference_layer is not in reference.layers.
+        3. If batch_column is not in both adata.obs and reference.obs.
+    ValueError
+        If adata and reference share no genes.
+    """
+
+    utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
+    import scvi
+
+    if isinstance(reference, str):
+        reference = sc.read_h5ad(reference)
+
+    # ---- check input ---- #
+    if label_column not in reference.obs.columns:
+        raise KeyError(f"Column '{label_column}' was not found in reference.obs.")
+    for obj, obj_layer, name in [(adata, layer, "adata"), (reference, reference_layer, "reference")]:
+        if obj_layer is not None and obj_layer not in obj.layers:
+            raise KeyError(f"Layer '{obj_layer}' was not found in {name}.layers.")
+    if batch_column is not None and not (batch_column in adata.obs.columns and batch_column in reference.obs.columns):
+        raise KeyError(f"Column '{batch_column}' was not found in both adata.obs and reference.obs.")
+
+    genes = reference.var_names.intersection(adata.var_names)
+    if len(genes) == 0:
+        raise ValueError("adata and reference share no genes.")
+    logger.info(f"Using {len(genes)} genes shared by adata and reference.")
+
+    # ---- build minimal objects, so the input objects stay untouched ---- #
+    batch_key = batch_column or "_batch"
+    objects = {}
+    for name, obj, obj_layer in [("reference", reference, reference_layer), ("query", adata, layer)]:
+        matrix = obj.X if obj_layer is None else obj.layers[obj_layer]
+        obs = pd.DataFrame({batch_key: obj.obs[batch_column].values if batch_column else name}, index=obj.obs_names)
+        objects[name] = sc.AnnData(X=matrix[:, obj.var_names.get_indexer(genes)],  # fancy indexing copies
+                                   obs=obs,
+                                   var=pd.DataFrame(index=genes))
+    ref, query = objects["reference"], objects["query"]
+    # drop unused categories: a label without cells breaks load_query_data and must not be predicted
+    ref.obs[label_column] = pd.Categorical(reference.obs[label_column].values).remove_unused_categories()
+    query.obs[label_column] = "Unknown"
+
+    # ---- train on the reference ---- #
+    scvi.model.SCVI.setup_anndata(ref, batch_key=batch_key, labels_key=label_column)
+    vae = scvi.model.SCVI(ref)
+    vae.train(max_epochs=scvi_epochs)
+
+    lvae = scvi.model.SCANVI.from_scvi_model(vae, unlabeled_category="Unknown")
+    lvae.train(max_epochs=scanvi_epochs)
+
+    # ---- adapt the model to the query ---- #
+    scvi.model.SCANVI.prepare_query_anndata(query, lvae)
+    qmodel = scvi.model.SCANVI.load_query_data(query, lvae)
+    qmodel.train(max_epochs=query_epochs, plan_kwargs={"weight_decay": 0.0})
+
+    # ---- predict ---- #
+    adata.obs[column_added] = pd.Categorical(qmodel.predict())
+    adata.obs[f"{column_added}_probability"] = qmodel.predict(soft=True).max(axis=1).values
+
+    logger.info(f"Added scANVI predictions to adata.obs columns: ['{column_added}', '{column_added}_probability']")
+
+
 #####################################################################
 #                  Cell types using custom script                   #
 #####################################################################
