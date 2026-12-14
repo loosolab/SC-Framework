@@ -1,6 +1,7 @@
 """Functions for plotting clustering results e.g. UMAPs colored by clusters."""
 
 import numpy as np
+import pandas as pd
 import scanpy as sc
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
@@ -9,9 +10,10 @@ import muon as mu
 from beartype import beartype
 from beartype.typing import Literal, Tuple, Optional, Any
 
+import sctoolbox.tools as tools
 import sctoolbox.utils as utils
 import sctoolbox.utils.decorator as deco
-from sctoolbox.plotting.general import _save_figure
+from sctoolbox.plotting.general import _save_figure, plot_heatmap
 from sctoolbox._settings import settings
 logger = settings.logger
 
@@ -215,3 +217,61 @@ def marker_gene_clustering(adata: sc.AnnData,
     _save_figure(save)
 
     return axarr
+
+
+@deco.log_anndata
+@beartype
+def annotation_crosstab(adata: sc.AnnData,
+                        column1: str,
+                        column2: str,
+                        ax: Optional[Axes] = None,
+                        save: Optional[str] = None,
+                        report: Optional[str] = None) -> Axes:
+    """
+    Plot a heatmap of the fraction of cells per label of one annotation assigned to each label of another annotation.
+
+    Only cells where both columns are not NaN are used. Each row (label of column1) sums to 1.
+    The adjusted Rand index (ARI) of the two annotations is shown as the title.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Annotated data matrix object.
+    column1 : str
+        Name of the adata.obs column shown as rows.
+    column2 : str
+        Name of the adata.obs column shown as columns.
+    ax : Optional[Axes], default None
+        Axes to plot on. If None, a new figure is created.
+    save : Optional[str], default None
+        Path to save the figure.
+    report : Optional[str], default None
+        Name of the output file used for report creation, e.g. "crosstab.png". Will be silently skipped if `sctoolbox.settings.report_dir` is None.
+
+    Returns
+    -------
+    Axes
+        Axes object containing the heatmap.
+
+    Examples
+    --------
+    .. plot::
+        :context: close-figs
+
+        pl.clustering.annotation_crosstab(adata, "louvain", "bulk_labels")
+    """
+
+    ari = tools.celltype_annotation.compare_annotations(adata, [column1, column2]).iloc[0, 1]
+
+    labels = adata.obs[[column1, column2]].dropna()
+    crosstab = pd.crosstab(labels[column1], labels[column2], normalize="index")
+
+    ax = plot_heatmap(crosstab, ax=ax, vmin=0.0, vmax=1.0, title=f"ARI = {ari:.2f}", x_label=column2, y_label=column1)
+
+    _save_figure(save)
+
+    # report
+    if settings.report_dir and report:
+        _save_figure(report, report=True)
+
+    return ax
