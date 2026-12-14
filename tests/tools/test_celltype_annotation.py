@@ -1,9 +1,14 @@
 """Test functions related to cell type annotation."""
 
+import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
+import scanpy as sc
 from sctoolbox.tools import celltype_annotation
 from tests.conftest import _load_adata_scsa_h5ad
 
@@ -21,6 +26,52 @@ def test_adata():
         AnnData object for SCSA testing.
     """
     return _load_adata_scsa_h5ad()
+
+
+@pytest.fixture(scope="module")
+def pbmc_labelled(adata_raw, pbmc3k_processed_raw):
+    """Provide 400 pbmc3k cells with raw counts and the processed louvain labels.
+
+    Returns
+    -------
+    anndata.AnnData
+        AnnData object with integer counts in .X and 'celltype' and 'cluster' in .obs.
+    """
+    adata = adata_raw.copy()  # copy, as var_names_make_unique would mutate the session object
+    adata.var_names_make_unique()
+    adata = adata[pbmc3k_processed_raw.obs_names, pbmc3k_processed_raw.var_names]
+
+    cells = np.random.default_rng(0).choice(adata.n_obs, 400, replace=False)
+    adata = adata[cells].copy()
+
+    labels = pbmc3k_processed_raw.obs.loc[adata.obs_names, "louvain"].values
+    adata.obs["celltype"] = labels
+    adata.obs["cluster"] = labels
+
+    return adata
+
+
+@pytest.fixture(scope="module")
+def celltypist_model(pbmc_labelled, tmp_path_factory):
+    """Train a tiny CellTypist model on pbmc_labelled.
+
+    Returns
+    -------
+    str
+        Path to the model file.
+    """
+    import celltypist
+
+    train = pbmc_labelled.copy()
+    sc.pp.normalize_total(train, target_sum=1e4)
+    sc.pp.log1p(train)
+
+    # use_SGD, as the default solver passes multi_class, which scikit-learn >= 1.10 removed
+    model = celltypist.train(train, labels="celltype", max_iter=100, n_jobs=1, use_SGD=True, random_state=0)
+
+    path = str(tmp_path_factory.mktemp("celltypist") / "tiny.pkl")
+    model.write(path)
+    return path
 
 
 # --------------------------- TESTS --------------------------------- #
@@ -175,3 +226,113 @@ def test_add_cellxgene_annotation(adata_fun_scope, tmp_path):
     celltype_annotation.add_cellxgene_annotation(adata_fun_scope, str(csv_f))
 
     assert "cellxgene_clusters" in adata_fun_scope.obs.columns
+
+
+def test_celltypist_input_counts(pbmc_labelled):
+    """Test _celltypist_input normalizes counts and leaves the input untouched."""
+    adata = pbmc_labelled.copy()
+    before = adata.X.toarray()
+
+    result = celltype_annotation._celltypist_input(adata)
+
+    assert np.expm1(result.X[0].toarray()).sum() == pytest.approx(1e4, rel=1e-3)
+    assert np.array_equal(adata.X.toarray(), before)
+
+
+def test_celltypist_input_formats(pbmc_labelled):
+    """Test _celltypist_input keeps log1p 10k input and rejects other formats."""
+    adata = pbmc_labelled.copy()
+    lognorm = adata.copy()
+    sc.pp.normalize_total(lognorm, target_sum=1e4)
+    sc.pp.log1p(lognorm)
+    adata.layers["lognorm"] = lognorm.X
+    adata.layers["bad"] = adata.X.toarray() * 0.5 + 0.1
+
+    result = celltype_annotation._celltypist_input(adata, layer="lognorm")
+    assert np.allclose(result.X.toarray(), lognorm.X.toarray())  # float32 copy, so not exactly equal
+
+    with pytest.raises(ValueError):
+        celltype_annotation._celltypist_input(adata, layer="bad")
+
+    with pytest.raises(KeyError):
+        celltype_annotation._celltypist_input(adata, layer="invalid")
+
+
+def test_run_celltypist(pbmc_labelled, celltypist_model):
+    """Test run_celltypist adds labels and confidence scores without changing the data."""
+    adata = pbmc_labelled.copy()
+    before_X = adata.X.toarray()
+    before_layers = {key: layer.copy() for key, layer in adata.layers.items()}
+
+    assert celltype_annotation.run_celltypist(adata, model=celltypist_model, layer=None) is None
+
+    labels = adata.obs["celltypist_predicted_labels"]
+    assert labels.notna().all()
+    assert len(labels) == adata.n_obs
+    assert set(labels) <= set(adata.obs["celltype"])
+    assert adata.obs["celltypist_conf_score"].between(0, 1).all()
+
+    assert np.array_equal(adata.X.toarray(), before_X)
+    assert adata.layers.keys() == before_layers.keys()
+    for key, layer in before_layers.items():
+        assert (adata.layers[key] != layer).nnz == 0
+
+
+def test_run_celltypist_majority_voting(pbmc_labelled, celltypist_model):
+    """Test run_celltypist assigns one majority voting label per cluster."""
+    adata = pbmc_labelled.copy()
+
+    celltype_annotation.run_celltypist(adata, model=celltypist_model, majority_voting="cluster")
+
+    col = "celltypist_majority_voting"
+    assert col in adata.obs.columns
+    assert adata.obs.groupby("cluster", observed=True)[col].nunique().eq(1).all()
+
+
+def test_run_celltypist_missing_column(pbmc_labelled, celltypist_model):
+    """Test run_celltypist raises KeyError for a missing majority voting column."""
+    with pytest.raises(KeyError):
+        celltype_annotation.run_celltypist(pbmc_labelled.copy(), model=celltypist_model, majority_voting="missing")
+
+
+def test_run_celltypist_model_name(pbmc_labelled, celltypist_model, tmp_path, monkeypatch):
+    """Test run_celltypist downloads a named model to model_dir, without network."""
+    from celltypist import models
+
+    adata = pbmc_labelled.copy()
+    default_models_path = models.models_path
+    calls = []
+
+    def fake_download(model=None, force_update=False):
+        calls.append(model)
+        shutil.copy(celltypist_model, os.path.join(models.models_path, model))
+
+    monkeypatch.setattr(models, "download_models", fake_download)
+
+    celltype_annotation.run_celltypist(adata, model="tiny_named.pkl", model_dir=str(tmp_path))
+
+    assert (tmp_path / "tiny_named.pkl").is_file()
+    assert "celltypist_predicted_labels" in adata.obs.columns
+    assert models.models_path == default_models_path
+
+    # the file exists now, so a second call does not download
+    celltype_annotation.run_celltypist(adata, model="tiny_named.pkl", model_dir=str(tmp_path))
+    assert calls == ["tiny_named.pkl"]
+
+    monkeypatch.setattr(models, "download_models", lambda model=None, force_update=False: None)
+    with pytest.raises(FileNotFoundError):
+        celltype_annotation.run_celltypist(adata, model="other.pkl", model_dir=str(tmp_path))
+
+
+def test_lazy_imports():
+    """Test sctoolbox imports without celltypist and scvi installed."""
+    code = ("import sys\n"
+            "sys.modules['celltypist'] = None\n"
+            "sys.modules['scvi'] = None\n"
+            "import sctoolbox\n"
+            "import sctoolbox.tools.celltype_annotation\n"
+            "import sctoolbox.plotting.clustering\n")
+
+    result = subprocess.run([sys.executable, "-c", code], check=False)
+
+    assert result.returncode == 0
