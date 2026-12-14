@@ -157,7 +157,8 @@ deseq2 = [
     'pydeseq2>=0.5.4'  # https://github.com/scverse/PyDESeq2/pull/436
 ]
 annotation = [
-    'markerRepo>=0.1.5'
+    'markerRepo>=0.1.5',
+    'celltypist'
 ]
 proportion = [
     'scanpro>=0.5.0'  # scanpro < 0.3.1 needs statannotations which causes versioning issues
