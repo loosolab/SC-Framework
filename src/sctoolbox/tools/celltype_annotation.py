@@ -712,7 +712,8 @@ def run_scanvi(adata: sc.AnnData,
                column_added: str = "scANVI_pred_celltype",
                scvi_epochs: Optional[int] = None,
                scanvi_epochs: Optional[int] = None,
-               query_epochs: Optional[int] = None) -> None:
+               query_epochs: Optional[int] = None,
+               random_state: Optional[int] = 0) -> None:
     """
     Transfer cell type labels from an annotated reference with scANVI.
 
@@ -750,6 +751,9 @@ def run_scanvi(adata: sc.AnnData,
         Number of epochs to train the scANVI model on the reference. If None, scvi-tools chooses the number.
     query_epochs : Optional[int], default None
         Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
+    random_state : Optional[int], default 0
+        Random seed for reproducible results. It is set globally for scvi-tools (scvi.settings.seed).
+        If None, no seed is set.
 
     Raises
     ------
@@ -758,7 +762,8 @@ def run_scanvi(adata: sc.AnnData,
         2. If layer is not in adata.layers or reference_layer is not in reference.layers.
         3. If batch_column is not in both adata.obs and reference.obs.
     ValueError
-        If adata and reference share no genes.
+        1. If the reference labels contain "Unknown", which marks unlabeled cells for scANVI.
+        2. If adata and reference share no genes.
     """
 
     utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
@@ -770,6 +775,8 @@ def run_scanvi(adata: sc.AnnData,
     # ---- check input ---- #
     if label_column not in reference.obs.columns:
         raise KeyError(f"Column '{label_column}' was not found in reference.obs.")
+    if (reference.obs[label_column] == "Unknown").any():
+        raise ValueError(f"The reference label 'Unknown' in '{label_column}' is reserved for unlabeled cells. Please rename it.")
     for obj, obj_layer, name in [(adata, layer, "adata"), (reference, reference_layer, "reference")]:
         if obj_layer is not None and obj_layer not in obj.layers:
             raise KeyError(f"Layer '{obj_layer}' was not found in {name}.layers.")
@@ -780,6 +787,9 @@ def run_scanvi(adata: sc.AnnData,
     if len(genes) == 0:
         raise ValueError("adata and reference share no genes.")
     logger.info(f"Using {len(genes)} genes shared by adata and reference.")
+
+    if random_state is not None:
+        scvi.settings.seed = random_state
 
     # ---- build minimal objects, so the input objects stay untouched ---- #
     batch_key = batch_column or "_batch"

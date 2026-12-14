@@ -427,6 +427,27 @@ def test_run_scanvi_no_shared_genes(scanvi_split):
         celltype_annotation.run_scanvi(query, reference, "celltype")
 
 
+def test_run_scanvi_unknown_label(scanvi_split):
+    """Test run_scanvi raises ValueError if a reference label is the reserved 'Unknown'."""
+    query, reference = scanvi_split
+    reference.obs["celltype"] = reference.obs["celltype"].cat.rename_categories({reference.obs["celltype"].iloc[0]: "Unknown"})
+
+    with pytest.raises(ValueError, match="Unknown"):
+        celltype_annotation.run_scanvi(query, reference, "celltype")
+
+
+def test_run_scanvi_random_state(scanvi_split):
+    """Test run_scanvi gives the same predictions for the same random_state."""
+    query, reference = scanvi_split
+    query2 = query.copy()
+
+    celltype_annotation.run_scanvi(query, reference, "celltype", random_state=1, **SCANVI_EPOCHS)
+    celltype_annotation.run_scanvi(query2, reference, "celltype", random_state=1, **SCANVI_EPOCHS)
+
+    assert query.obs["scANVI_pred_celltype"].equals(query2.obs["scANVI_pred_celltype"])
+    assert np.allclose(query.obs["scANVI_pred_celltype_probability"], query2.obs["scANVI_pred_celltype_probability"])
+
+
 def test_run_scanvi_no_cwd_residue(scanvi_split, monkeypatch, tmp_path):
     """Test run_scanvi leaves no files in the working directory."""
     monkeypatch.chdir(tmp_path)
