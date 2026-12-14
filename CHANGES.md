@@ -11,11 +11,13 @@
 - drop Python 3.9 support (scipy >= 1.15 requires Python >= 3.10)
 - remove dead code in predict_sex (anndata no longer stores np.matrix in X)
 - add DENIS functions (#474)
+- add CellTypist cell type annotation (#480)
 
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
 - add DENIS notebook as follow-up to TOBIAS (#474)
 - add repository download section to the TOBIAS notebook (#474)
+- add CellTypist section with model list and method switches to the annotation notebook (#480)
 
 ## 0.16.0 (16-11-2026)
 - add Palantir fate-probability projection, representative gene-trend panels, and report integration (!531)
