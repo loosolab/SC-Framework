@@ -73,5 +73,6 @@ def test_annotation_crosstab(adata, tmp_path, monkeypatch):
 
     assert isinstance(ax, Axes)
     assert ax.get_title() == "ARI = 1.00"
+    assert ax.collections[0].get_cmap().name == "Reds"
     assert (tmp_path / "figures" / "crosstab.pdf").exists()
     assert (tmp_path / "report" / "x.png").exists()

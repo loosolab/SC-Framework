@@ -225,6 +225,7 @@ def annotation_crosstab(adata: sc.AnnData,
                         column1: str,
                         column2: str,
                         ax: Optional[Axes] = None,
+                        cmap: str = "Reds",
                         save: Optional[str] = None,
                         report: Optional[str] = None) -> Axes:
     """
@@ -243,6 +244,8 @@ def annotation_crosstab(adata: sc.AnnData,
         Name of the adata.obs column shown as columns.
     ax : Optional[Axes], default None
         Axes to plot on. If None, a new figure is created.
+    cmap : str, default "Reds"
+        Color map of the heatmap.
     save : Optional[str], default None
         Path to save the figure.
     report : Optional[str], default None
@@ -266,9 +269,8 @@ def annotation_crosstab(adata: sc.AnnData,
     labels = adata.obs[[column1, column2]].dropna()
     crosstab = pd.crosstab(labels[column1], labels[column2], normalize="index")
 
-    ax = plot_heatmap(crosstab, ax=ax, vmin=0.0, vmax=1.0, title=f"ARI = {ari:.2f}", x_label=column2, y_label=column1)
-
-    _save_figure(save)
+    ax = plot_heatmap(crosstab, ax=ax, cmap=cmap, vmin=0.0, vmax=1.0, title=f"ARI = {ari:.2f}",
+                      x_label=column2, y_label=column1, save=save)
 
     # report
     if settings.report_dir and report:
