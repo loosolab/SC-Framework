@@ -158,7 +158,8 @@ deseq2 = [
 ]
 annotation = [
     'markerRepo>=0.1.5',
-    'celltypist'
+    'celltypist',
+    'scvi-tools'
 ]
 proportion = [
     'scanpro>=0.5.0'  # scanpro < 0.3.1 needs statannotations which causes versioning issues
