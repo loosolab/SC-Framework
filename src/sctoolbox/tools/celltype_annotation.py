@@ -826,5 +826,50 @@ def run_scanvi(adata: sc.AnnData,
 
 
 #####################################################################
+#                       Compare annotations                         #
+#####################################################################
+
+@beartype
+def compare_annotations(adata: sc.AnnData, columns: list[str]) -> pd.DataFrame:
+    """
+    Compute the pairwise agreement of annotation columns as adjusted Rand index (ARI).
+
+    The ARI is 1 for identical annotations (up to label renaming) and around 0 for random agreement.
+    Each pair is compared on the cells where both columns are not NaN. adata is not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Annotated data matrix object.
+    columns : list[str]
+        Names of the adata.obs columns to compare.
+
+    Returns
+    -------
+    pd.DataFrame
+        Square matrix of pairwise ARI values with columns as index and columns.
+
+    Raises
+    ------
+    KeyError
+        If any of the columns is not found in adata.obs.
+    """
+
+    from sklearn.metrics import adjusted_rand_score
+
+    missing = [column for column in columns if column not in adata.obs.columns]
+    if missing:
+        raise KeyError(f"Columns {missing} were not found in adata.obs.")
+
+    ari = pd.DataFrame(1.0, index=columns, columns=columns)
+    for i, column1 in enumerate(columns):
+        for column2 in columns[i + 1:]:
+            labels = adata.obs[[column1, column2]].dropna()
+            ari.loc[column1, column2] = ari.loc[column2, column1] = adjusted_rand_score(labels[column1], labels[column2])
+
+    return ari
+
+
+#####################################################################
 #                  Cell types using custom script                   #
 #####################################################################

@@ -91,6 +91,22 @@ def scanvi_split(pbmc_labelled):
     return query, reference
 
 
+@pytest.fixture
+def renamed_labels(pbmc_labelled):
+    """Provide pbmc_labelled with 'a' and its one-to-one renamed copy 'b'.
+
+    Returns
+    -------
+    anndata.AnnData
+        AnnData object with the label columns 'a' and 'b' in .obs.
+    """
+    adata = pbmc_labelled.copy()
+    adata.obs["a"] = adata.obs["celltype"].astype(str)
+    adata.obs["b"] = adata.obs["a"].map(lambda c: f"type_{c}")
+
+    return adata
+
+
 SCANVI_EPOCHS = {"scvi_epochs": 2, "scanvi_epochs": 2, "query_epochs": 2}
 
 
@@ -468,3 +484,34 @@ def test_run_scanvi_reference_labels_only(scanvi_split):
     celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS)
 
     assert removed not in set(query.obs["scANVI_pred_celltype"])
+
+
+def test_compare_annotations(renamed_labels):
+    """Test compare_annotations gives ARI 1 for a renamed copy and a symmetric matrix."""
+    adata = renamed_labels
+    adata.obs["c"] = np.random.default_rng(0).permutation(adata.obs["a"].values)
+
+    ari = celltype_annotation.compare_annotations(adata, ["a", "b", "c"])
+
+    assert list(ari.index) == list(ari.columns) == ["a", "b", "c"]
+    assert ari.loc["a", "b"] == pytest.approx(1.0)
+    assert ari.loc["a", "c"] < 1
+    assert np.allclose(ari.values, ari.values.T)
+    assert np.allclose(np.diag(ari.values), 1.0)
+    assert ((ari.values >= -1) & (ari.values <= 1)).all()
+
+
+def test_compare_annotations_nan(renamed_labels):
+    """Test compare_annotations ignores cells where either column is NaN."""
+    adata = renamed_labels
+    adata.obs.loc[adata.obs_names[::2], "b"] = np.nan
+
+    ari = celltype_annotation.compare_annotations(adata, ["a", "b"])
+
+    assert ari.loc["a", "b"] == pytest.approx(1.0)
+
+
+def test_compare_annotations_missing_column(renamed_labels):
+    """Test compare_annotations raises KeyError for a missing column."""
+    with pytest.raises(KeyError):
+        celltype_annotation.compare_annotations(renamed_labels, ["a", "missing"])
