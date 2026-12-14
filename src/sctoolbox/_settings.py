@@ -50,7 +50,7 @@ class SctoolboxConfig(object):
         The resolution in dots per inch used when saving report plots.
     repo_dir : str
         The path where additional repositories may be stored.
-    model_dir : str, default ""
+    model_dir : str
         Directory to store downloaded models in, e.g. CellTypist models. "" uses the tool's own default location.
     """
 

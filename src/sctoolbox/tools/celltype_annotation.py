@@ -1,5 +1,6 @@
 """Module for general celltype annotation."""
 import sys
+import numpy as np
 import pandas as pd
 import importlib_resources
 import copy
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import scanpy as sc
 from pathlib import Path
+from scipy.sparse import issparse
 
 from beartype import beartype
 from beartype.typing import Optional, Any, Literal
@@ -541,6 +543,160 @@ def run_scsa(adata: sc.AnnData,
         assigned_adata.obs[column_added] = assigned_adata.obs[groupby].map(dictMax)
         utils.adata.add_uns_info(assigned_adata, "SCSA", scsa_uns_dict)
         return assigned_adata
+
+
+#####################################################################
+#                    Reference-based annotation                     #
+#####################################################################
+
+@beartype
+def _celltypist_input(adata: sc.AnnData,
+                      layer: Optional[str] = None) -> sc.AnnData:
+    """
+    Build the log1p normalized (10,000 counts per cell) input object for CellTypist.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object containing raw counts or log1p normalized (10,000 counts per cell) values.
+    layer : Optional[str], default None
+        Name of the layer to use. If None, adata.X is used.
+
+    Returns
+    -------
+    sc.AnnData
+        A new adata object with only the log1p normalized matrix, the var_names and the obs_names.
+        The input adata is not modified.
+
+    Raises
+    ------
+    KeyError
+        If layer is not in adata.layers.
+    ValueError
+        If the matrix is neither integer counts nor log1p normalized to 10,000 counts per cell.
+    """
+
+    if layer is not None and layer not in adata.layers:
+        raise KeyError(f"Layer '{layer}' was not found in adata.layers.")
+    matrix = adata.X if layer is None else adata.layers[layer]
+
+    # check the format on a subset of cells
+    subset = matrix[:1000]
+    if issparse(subset):
+        is_counts = utils.checker.is_integer_array(subset.data)
+        row_sums = np.asarray(subset.expm1().sum(axis=1)).ravel()
+    else:
+        subset = np.asarray(subset)
+        is_counts = utils.checker.is_integer_array(subset)
+        row_sums = np.expm1(subset).sum(axis=1)
+
+    celltypist_adata = sc.AnnData(X=matrix.astype(np.float32),  # astype copies, so adata stays untouched
+                                  obs=pd.DataFrame(index=adata.obs_names),
+                                  var=pd.DataFrame(index=adata.var_names))
+
+    if is_counts:
+        logger.info("Found raw counts. Normalizing to 10,000 counts per cell and log1p transforming for CellTypist.")
+        sc.pp.normalize_total(celltypist_adata, target_sum=1e4)
+        sc.pp.log1p(celltypist_adata)
+    elif not np.allclose(row_sums, 1e4, rtol=1e-3):
+        raise ValueError("CellTypist input must be either raw integer counts or log1p normalized to 10,000 counts per cell. "
+                         "Please select a matching layer with the 'layer' parameter.")
+
+    return celltypist_adata
+
+
+@deco.log_anndata
+@beartype
+def run_celltypist(adata: sc.AnnData,
+                   model: str = "Immune_All_Low.pkl",
+                   layer: Optional[str] = None,
+                   majority_voting: Optional[str] = None,
+                   model_dir: Optional[str] = None,
+                   prefix: str = "celltypist_") -> None:
+    """
+    Annotate cell types with a pretrained CellTypist model.
+
+    The predictions are added to adata.obs in place:
+    - '<prefix>predicted_labels': the predicted cell type per cell
+    - '<prefix>conf_score': the highest probability per cell
+    - '<prefix>majority_voting': the majority voting cell type per cluster (only if majority_voting is set)
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated. The chosen matrix must contain either raw integer counts,
+        which are normalized internally, or values log1p normalized to 10,000 counts per cell.
+        Any other format raises a ValueError. The matrix itself is not modified.
+    model : str, default "Immune_All_Low.pkl"
+        Path to a CellTypist model file or the name of a CellTypist model.
+        A model name is looked up in the model directory and downloaded there if it is missing.
+        See celltypist.models.models_description() for the available models.
+    layer : Optional[str], default None
+        Name of the layer to use. If None, adata.X is used.
+    majority_voting : Optional[str], default None
+        Name of an adata.obs clustering column used for majority voting. If None, no majority voting is done.
+    model_dir : Optional[str], default None
+        Directory where models are stored and downloaded to.
+        If None, sctoolbox.settings.model_dir is used, or CellTypist's own default location if that is empty.
+    prefix : str, default "celltypist_"
+        Prefix of the columns added to adata.obs.
+
+    Raises
+    ------
+    KeyError
+        1. If layer is not in adata.layers.
+        2. If majority_voting is not a column in adata.obs.
+    FileNotFoundError
+        If the model could not be downloaded.
+    """
+
+    utils.checker.check_module("celltypist")
+    from celltypist import models
+    import celltypist
+
+    if majority_voting is not None and majority_voting not in adata.obs.columns:
+        raise KeyError(f"Column '{majority_voting}' was not found in adata.obs.")
+
+    celltypist_adata = _celltypist_input(adata, layer)
+
+    # ---- find or download the model ---- #
+    model_path = Path(model)
+    if not model_path.is_file():
+        model_dir = Path(model_dir or settings.model_dir or models.models_path)
+        model_path = model_dir / model
+        if not model_path.is_file():
+            model_dir.mkdir(parents=True, exist_ok=True)
+
+            # CellTypist downloads to the module global models_path and has no path parameter
+            default_models_path = models.models_path
+            models.models_path = str(model_dir)
+            try:
+                models.download_models(model=model)
+            finally:
+                models.models_path = default_models_path
+
+            # download_models logs errors instead of raising
+            if not model_path.is_file():
+                raise FileNotFoundError(f"CellTypist model '{model}' could not be downloaded to '{model_dir}'.")
+
+    loaded_model = models.Model.load(str(model_path.resolve()))
+
+    # ---- run CellTypist ---- #
+    if majority_voting is not None:
+        predictions = celltypist.annotate(celltypist_adata, model=loaded_model, majority_voting=True,
+                                          over_clustering=adata.obs[majority_voting])
+    else:
+        predictions = celltypist.annotate(celltypist_adata, model=loaded_model)
+
+    columns = {f"{prefix}predicted_labels": predictions.predicted_labels["predicted_labels"].values,
+               f"{prefix}conf_score": predictions.probability_matrix.max(axis=1).values}
+    if majority_voting is not None:
+        columns[f"{prefix}majority_voting"] = predictions.predicted_labels["majority_voting"].values
+
+    for column, values in columns.items():
+        adata.obs[column] = values
+
+    logger.info(f"Added CellTypist predictions to adata.obs columns: {list(columns)}")
 
 
 #####################################################################
