@@ -640,7 +640,7 @@ def run_celltypist(adata: sc.AnnData,
     model_dir : Optional[str], default None
         Directory where models are stored and downloaded to.
         If None, sctoolbox.settings.model_dir is used, or CellTypist's own default location if that is empty.
-    prefix : str, default "celltypist_"
+    prefix : str, default ``"celltypist_"``
         Prefix of the columns added to adata.obs.
 
     Raises
