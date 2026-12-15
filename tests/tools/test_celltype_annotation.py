@@ -1,5 +1,6 @@
 """Test functions related to cell type annotation."""
 
+import io
 import logging
 import os
 import shutil
@@ -585,7 +586,7 @@ def assert_scanvi_predictions(adata, pbmc_labelled):
     labels = adata.obs["scANVI_pred_celltype"]
     assert labels.notna().all()
     assert len(labels) == adata.n_obs
-    assert set(labels) <= set(pbmc_labelled.obs["celltype"])
+    assert set(labels) <= set(pbmc_labelled[:250].obs["celltype"])  # the cells the scanvi_pretrained models know
     assert "unknown" not in set(labels)
     assert adata.obs["scANVI_pred_celltype_probability"].between(0, 1).all()
 
@@ -618,16 +619,46 @@ def test_run_scanvi_pretrained_model_var_names(scanvi_split, scanvi_pretrained, 
     assert_scanvi_predictions(query, pbmc_labelled)
 
 
-@pytest.mark.parametrize("kwargs, error", [({}, ValueError),  # symbols are not the model var_names
-                                           ({"gene_column": "missing"}, KeyError),
-                                           ({"layer": "missing"}, KeyError),
-                                           ({"batch_column": "missing"}, KeyError)])
-def test_run_scanvi_pretrained_errors(scanvi_split, scanvi_pretrained, kwargs, error):
+@pytest.mark.parametrize("kwargs, error, match", [({}, ValueError, "share no genes"),  # symbols are not the model var_names
+                                                  ({"gene_column": "missing"}, KeyError, "model .var"),
+                                                  ({"layer": "missing"}, KeyError, "layers"),
+                                                  ({"batch_column": "missing"}, KeyError, "adata.obs")])
+def test_run_scanvi_pretrained_errors(scanvi_split, scanvi_pretrained, kwargs, error, match):
     """Test run_scanvi_pretrained raises for no shared genes, missing columns and missing layers."""
     query, _ = scanvi_split
 
-    with pytest.raises(error):
+    with pytest.raises(error, match=match):
         celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], **kwargs)
+
+
+@pytest.mark.parametrize("key, value", [("categorical_covariate_keys", ["donor"]),
+                                        ("continuous_covariate_keys", ["age"]),
+                                        ("size_factor_key", "size_factor")])
+def test_run_scanvi_pretrained_covariates(scanvi_split, scanvi_pretrained, monkeypatch, key, value):
+    """Test run_scanvi_pretrained raises a clear ValueError for a model with covariates."""
+    import scvi
+
+    query, _ = scanvi_split
+    model = scvi.model.SCANVI.load(scanvi_pretrained["scanvi"])
+    model.adata_manager.registry["setup_args"][key] = value
+    monkeypatch.setattr(scvi.model.SCANVI, "load", lambda folder: model)
+
+    with pytest.raises(ValueError, match=key):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], gene_column="feature_name")
+
+
+@pytest.mark.parametrize("model", ["./missing", "/missing/model", "~/missing", "a/b/c"])
+def test_run_scanvi_pretrained_missing_path(scanvi_split, monkeypatch, model):
+    """Test run_scanvi_pretrained raises FileNotFoundError for a missing model folder without downloading."""
+    import scvi.hub
+
+    query, _ = scanvi_split
+    calls = []
+    monkeypatch.setattr(scvi.hub.HubModel, "pull_from_huggingface_hub", lambda repo_name, **kwargs: calls.append(repo_name))
+
+    with pytest.raises(FileNotFoundError, match="not found"):
+        celltype_annotation.run_scanvi_pretrained(query, model=model)
+    assert calls == []
 
 
 def test_run_scanvi_pretrained_scvi_model(scanvi_split, scanvi_pretrained):
@@ -697,6 +728,29 @@ def test_run_scanvi_pretrained_hub(scanvi_split, scanvi_pretrained, tmp_path, mo
     monkeypatch.setattr(settings, "model_dir", "")
     celltype_annotation.run_scanvi_pretrained(query, **kwargs)
     assert calls[-1] == ("org/name", None)
+
+
+def test_run_scanvi_pretrained_hub_tqdm_lock(scanvi_split, scanvi_pretrained, monkeypatch):
+    """Test run_scanvi_pretrained trains after a hub pull that deletes tqdm's lock, as huggingface_hub does."""
+    import scvi.hub
+    from tqdm.auto import tqdm
+
+    query, _ = scanvi_split
+    bars = []
+
+    def fake_pull(repo_name, cache_dir=None, **kwargs):
+        bars.append(tqdm(total=1, file=io.StringIO()))  # a bar left in tqdm._instances, as in Jupyter
+        for cls in tqdm.__mro__:
+            if "_lock" in vars(cls):
+                monkeypatch.delattr(cls, "_lock")
+        return types.SimpleNamespace(local_dir=scanvi_pretrained["scanvi"])
+
+    monkeypatch.setattr(scvi.hub.HubModel, "pull_from_huggingface_hub", fake_pull)
+
+    celltype_annotation.run_scanvi_pretrained(query, model="org/name", gene_column="feature_name", query_epochs=1)
+
+    assert "scANVI_pred_celltype" in query.obs.columns
+    bars[0].close()
 
 
 def test_run_scanvi_pretrained_no_cwd_residue(scanvi_split, scanvi_pretrained, monkeypatch, tmp_path):

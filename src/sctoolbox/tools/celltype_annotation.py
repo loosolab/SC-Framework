@@ -904,7 +904,8 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
     layer : Optional[str], default None
         Name of the adata layer with the counts. If None, adata.X is used.
     batch_column : Optional[str], default None
-        Name of an adata.obs column whose values are used as batches. They become new batch categories of the model.
+        Name of an adata.obs column whose values are used as batches. Values not in the model become new batch
+        categories of the model; values equal to a model batch are mapped onto that batch.
         If None, all cells form one batch "query".
     gene_column : Optional[str], default None
         Name of a model .var column, e.g. "feature_name", whose values match adata.var_names.
@@ -933,7 +934,11 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
         1. If adata has non-unique var_names.
         2. If the model cannot be loaded as a scANVI model, e.g. a scVI-only model.
         3. If batch_column is set, but the model has no batch key.
-        4. If adata and the model share no genes.
+        4. If the model uses covariates (categorical_covariate_keys, continuous_covariate_keys or size_factor_key),
+           which are not supported.
+        5. If adata and the model share no genes.
+    FileNotFoundError
+        If model looks like a path (e.g. starts with '.', '/' or '~'), but the folder does not exist.
     """
 
     utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
@@ -950,10 +955,17 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
     # ---- find or download the model ---- #
     folder = model
     if not Path(model).is_dir():
+        if model.startswith((".", "~")) or Path(model).anchor or len(Path(model).parts) > 2:  # a path, not "org/name"
+            raise FileNotFoundError(f"Model folder '{model}' was not found.")
         utils.checker.check_module("huggingface_hub", "It can be installed with e.g. 'pip install scvi-tools[hub]'.")
         from scvi.hub import HubModel  # not loaded by import scvi
         folder = HubModel.pull_from_huggingface_hub(model, cache_dir=model_dir or settings.model_dir or None).local_dir
         logger.info(f"Using scvi-hub model '{model}' from '{folder}'.")
+
+        # shortcut: huggingface_hub's thread_map deletes tqdm._lock, so scvi's progress bar then fails in Jupyter
+        # (AttributeError '_lock'); restoring the lock works around it, remove when fixed upstream
+        from tqdm.auto import tqdm
+        tqdm.get_lock()
 
     try:
         reference_model = scvi.model.SCANVI.load(folder)
@@ -965,6 +977,10 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
     labels_key, batch_key, model_layer = setup_args["labels_key"], setup_args["batch_key"], setup_args["layer"]
     if batch_column is not None and batch_key is None:
         raise ValueError(f"Column '{batch_column}' cannot be used, as the model has no batch key.")
+    covariates = {key: setup_args[key] for key in ("categorical_covariate_keys", "continuous_covariate_keys",
+                                                   "size_factor_key") if setup_args.get(key)}
+    if covariates:
+        raise ValueError(f"'{model}' uses covariates, which are not supported: {covariates}")
 
     # ---- match genes; names maps the query gene names to the model genes ---- #
     model_var = reference_model.adata.var
