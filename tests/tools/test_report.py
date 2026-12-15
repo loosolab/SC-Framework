@@ -53,10 +53,31 @@ def test_rna_methods_scanvi_scarches():
 
 @pytest.mark.parametrize("method, shown", [("CellTypist", True), ("SCSA", False)])
 def test_rna_methods_model(method, shown):
-    """Test that the model is only named for CellTypist, also if a stale model key is present."""
+    """Test that the model is named for CellTypist (and scANVI), but a stale model key is not named for marker-based methods."""
     text = render_methods("RNA-methods.md", {"annotation": True, "method": method, "model": "Healthy_Adult_Heart.pkl"})
 
     assert ("Healthy_Adult_Heart.pkl" in text) == shown
+
+
+def test_rna_methods_scanvi_pretrained():
+    """Test that scANVI with a model names the pretrained model and not the reference."""
+    model = "scvi-tools/tabula-sapiens-heart-scanvi"
+    text = render_methods("RNA-methods.md", {"annotation": True, "method": "scANVI", "model": model})
+
+    assert model in text
+    assert "pretrained" in text
+    assert "10.15252/msb.20209620" in text
+    assert "10.1038/s41587-021-01001-7" in text
+    assert "from an annotated reference" not in text
+
+
+@pytest.mark.parametrize("annotation", [{"model": None}, {}])
+def test_rna_methods_scanvi_reference(annotation):
+    """Test that scANVI without a model (null or missing) renders the reference sentence."""
+    text = render_methods("RNA-methods.md", {"annotation": True, "method": "scANVI", **annotation})
+
+    assert "from an annotated reference" in text
+    assert "pretrained" not in text
 
 
 @pytest.mark.parametrize("template", ["RNA-methods.md", "ATAC-methods.md"])
