@@ -631,6 +631,7 @@ def run_celltypist(adata: sc.AnnData,
         Any other format raises a ValueError. The matrix itself is not modified.
     model : str, default "Immune_All_Low.pkl"
         Path to a CellTypist model file or the name of a CellTypist model.
+        A path (containing a directory part) must exist and is never downloaded.
         A model name is looked up in the model directory and downloaded there if it is missing.
         See celltypist.models.models_description() for the available models.
     layer : Optional[str], default None
@@ -649,7 +650,8 @@ def run_celltypist(adata: sc.AnnData,
         1. If layer is not in adata.layers.
         2. If majority_voting is not a column in adata.obs.
     FileNotFoundError
-        If the model could not be downloaded.
+        1. If model is a path to a file that does not exist.
+        2. If the model could not be downloaded.
     """
 
     utils.checker.check_module("celltypist")
@@ -664,6 +666,8 @@ def run_celltypist(adata: sc.AnnData,
     # ---- find or download the model ---- #
     model_path = Path(model)
     if not model_path.is_file():
+        if model_path.name != model:  # a path, not a model name
+            raise FileNotFoundError(f"CellTypist model file '{model}' was not found.")
         model_dir = Path(model_dir or settings.model_dir or models.models_path)
         model_path = model_dir / model
         if not model_path.is_file():
@@ -703,7 +707,7 @@ def run_celltypist(adata: sc.AnnData,
 
 @deco.log_anndata
 @beartype
-def run_scanvi(adata: sc.AnnData,
+def run_scanvi(adata: sc.AnnData,  # noqa: C901
                reference: sc.AnnData | str,
                label_column: str,
                layer: Optional[str] = None,
@@ -736,6 +740,7 @@ def run_scanvi(adata: sc.AnnData,
         Only genes shared with adata are used, so a reference subset to highly variable genes speeds up training.
     label_column : str
         Name of the reference.obs column with the cell type labels.
+        Reference cells with NaN labels are used as unlabeled cells ("Unknown" for scANVI).
     layer : Optional[str], default None
         Name of the adata layer with the counts. If None, adata.X is used.
     reference_layer : Optional[str], default None
@@ -752,8 +757,8 @@ def run_scanvi(adata: sc.AnnData,
     query_epochs : Optional[int], default None
         Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
     random_state : Optional[int], default 0
-        Random seed for reproducible results. It is set globally for scvi-tools (scvi.settings.seed).
-        If None, no seed is set.
+        Random seed for reproducible results. It is set via scvi.settings.seed, which reseeds Python,
+        numpy and torch globally, so it also affects code run afterwards. If None, no seed is set.
 
     Raises
     ------
@@ -762,8 +767,10 @@ def run_scanvi(adata: sc.AnnData,
         2. If layer is not in adata.layers or reference_layer is not in reference.layers.
         3. If batch_column is not in both adata.obs and reference.obs.
     ValueError
-        1. If the reference labels contain "Unknown", which marks unlabeled cells for scANVI.
-        2. If adata and reference share no genes.
+        1. If all reference labels are NaN.
+        2. If the reference labels contain "Unknown", which marks unlabeled cells for scANVI.
+        3. If adata or reference has non-unique var_names.
+        4. If adata and reference share no genes.
     """
 
     utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
@@ -775,11 +782,18 @@ def run_scanvi(adata: sc.AnnData,
     # ---- check input ---- #
     if label_column not in reference.obs.columns:
         raise KeyError(f"Column '{label_column}' was not found in reference.obs.")
+    n_unlabeled = reference.obs[label_column].isna().sum()
+    if n_unlabeled == reference.n_obs:
+        raise ValueError(f"All reference labels in '{label_column}' are NaN.")
     if (reference.obs[label_column] == "Unknown").any():
         raise ValueError(f"The reference label 'Unknown' in '{label_column}' is reserved for unlabeled cells. Please rename it.")
+    if n_unlabeled > 0:
+        logger.info(f"{n_unlabeled} reference cells with NaN in '{label_column}' are used as unlabeled cells.")
     for obj, obj_layer, name in [(adata, layer, "adata"), (reference, reference_layer, "reference")]:
         if obj_layer is not None and obj_layer not in obj.layers:
             raise KeyError(f"Layer '{obj_layer}' was not found in {name}.layers.")
+        if not obj.var_names.is_unique:
+            raise ValueError(f"{name}.var_names are not unique. Please run {name}.var_names_make_unique() first.")
     if batch_column is not None and not (batch_column in adata.obs.columns and batch_column in reference.obs.columns):
         raise KeyError(f"Column '{batch_column}' was not found in both adata.obs and reference.obs.")
 
@@ -802,7 +816,10 @@ def run_scanvi(adata: sc.AnnData,
                                    var=pd.DataFrame(index=genes))
     ref, query = objects["reference"], objects["query"]
     # drop unused categories: a label without cells breaks load_query_data and must not be predicted
-    ref.obs[label_column] = pd.Categorical(reference.obs[label_column].values).remove_unused_categories()
+    labels = pd.Categorical(reference.obs[label_column].values).remove_unused_categories()
+    if n_unlabeled > 0:
+        labels = labels.add_categories("Unknown").fillna("Unknown")
+    ref.obs[label_column] = labels
     query.obs[label_column] = "Unknown"
 
     # ---- train on the reference ---- #
@@ -835,7 +852,8 @@ def compare_annotations(adata: sc.AnnData, columns: list[str]) -> pd.DataFrame:
     Compute the pairwise agreement of annotation columns as adjusted Rand index (ARI).
 
     The ARI is 1 for identical annotations (up to label renaming) and around 0 for random agreement.
-    Each pair is compared on the cells where both columns are not NaN. adata is not modified.
+    Each pair is compared on the cells where both columns are not NaN.
+    A pair without such cells gets NaN and a warning. adata is not modified.
 
     Parameters
     ----------
@@ -853,6 +871,8 @@ def compare_annotations(adata: sc.AnnData, columns: list[str]) -> pd.DataFrame:
     ------
     KeyError
         If any of the columns is not found in adata.obs.
+    ValueError
+        If columns contains duplicate names.
     """
 
     from sklearn.metrics import adjusted_rand_score
@@ -860,12 +880,19 @@ def compare_annotations(adata: sc.AnnData, columns: list[str]) -> pd.DataFrame:
     missing = [column for column in columns if column not in adata.obs.columns]
     if missing:
         raise KeyError(f"Columns {missing} were not found in adata.obs.")
+    if len(set(columns)) < len(columns):
+        raise ValueError(f"The columns to compare contain duplicate names: {columns}")
 
     ari = pd.DataFrame(1.0, index=columns, columns=columns)
     for i, column1 in enumerate(columns):
         for column2 in columns[i + 1:]:
             labels = adata.obs[[column1, column2]].dropna()
-            ari.loc[column1, column2] = ari.loc[column2, column1] = adjusted_rand_score(labels[column1], labels[column2])
+            if labels.empty:
+                logger.warning(f"No cell is labeled in both '{column1}' and '{column2}'. Their ARI is set to NaN.")
+                score = np.nan
+            else:
+                score = adjusted_rand_score(labels[column1], labels[column2])
+            ari.loc[column1, column2] = ari.loc[column2, column1] = score
 
     return ari
 

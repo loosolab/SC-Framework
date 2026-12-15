@@ -80,3 +80,6 @@ def test_annotation_crosstab(adata, tmp_path, monkeypatch):
 
     ax = pl.annotation_crosstab(adata, "louvain", "louvain_renamed", x_label="Method B", y_label="Method A")
     assert (ax.get_xlabel(), ax.get_ylabel()) == ("Method B", "Method A")
+
+    with pytest.raises(ValueError, match="duplicate"):
+        pl.annotation_crosstab(adata, "louvain", "louvain")

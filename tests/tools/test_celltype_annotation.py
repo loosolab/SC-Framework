@@ -1,5 +1,6 @@
 """Test functions related to cell type annotation."""
 
+import logging
 import os
 import shutil
 import subprocess
@@ -362,6 +363,18 @@ def test_run_celltypist_model_name(pbmc_labelled, celltypist_model, tmp_path, mo
         celltype_annotation.run_celltypist(adata, model="other.pkl", model_dir=str(tmp_path))
 
 
+def test_run_celltypist_missing_path(pbmc_labelled, tmp_path, monkeypatch):
+    """Test run_celltypist raises FileNotFoundError for a missing model path without downloading."""
+    from celltypist import models
+
+    calls = []
+    monkeypatch.setattr(models, "download_models", lambda model=None, force_update=False: calls.append(model))
+
+    with pytest.raises(FileNotFoundError, match="not found"):
+        celltype_annotation.run_celltypist(pbmc_labelled.copy(), model=str(tmp_path / "missing.pkl"), model_dir=str(tmp_path))
+    assert calls == []
+
+
 def test_lazy_imports():
     """Test sctoolbox imports without celltypist and scvi installed."""
     code = ("import sys\n"
@@ -452,6 +465,42 @@ def test_run_scanvi_unknown_label(scanvi_split):
         celltype_annotation.run_scanvi(query, reference, "celltype")
 
 
+def test_run_scanvi_nan_labels(scanvi_split, caplog, add_logger_handler):
+    """Test run_scanvi treats reference cells with NaN labels as unlabeled."""
+    query, reference = scanvi_split
+    reference.obs.loc[reference.obs_names[::3], "celltype"] = np.nan
+
+    with caplog.at_level(logging.INFO), add_logger_handler(celltype_annotation.logger, caplog.handler):
+        celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS)
+
+    assert f"{reference.obs['celltype'].isna().sum()} reference cells" in caplog.text
+    labels = query.obs["scANVI_pred_celltype"]
+    assert labels.notna().all()
+    assert set(labels) <= set(reference.obs["celltype"].dropna())
+
+
+def test_run_scanvi_all_nan_labels(scanvi_split):
+    """Test run_scanvi raises ValueError if all reference labels are NaN."""
+    query, reference = scanvi_split
+    reference.obs["celltype"] = np.nan
+
+    with pytest.raises(ValueError, match="NaN"):
+        celltype_annotation.run_scanvi(query, reference, "celltype")
+
+
+@pytest.mark.parametrize("name", ["query", "reference"])
+def test_run_scanvi_duplicate_var_names(scanvi_split, name):
+    """Test run_scanvi raises ValueError for non-unique var_names."""
+    objects = dict(zip(["query", "reference"], scanvi_split))
+    obj = objects[name]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # anndata warns about the non-unique names
+        obj.var_names = list(obj.var_names[:-1]) + [obj.var_names[0]]
+
+    with pytest.raises(ValueError, match="var_names_make_unique"):
+        celltype_annotation.run_scanvi(objects["query"], objects["reference"], "celltype")
+
+
 def test_run_scanvi_random_state(scanvi_split):
     """Test run_scanvi gives the same predictions for the same random_state."""
     query, reference = scanvi_split
@@ -509,6 +558,25 @@ def test_compare_annotations_nan(renamed_labels):
     ari = celltype_annotation.compare_annotations(adata, ["a", "b"])
 
     assert ari.loc["a", "b"] == pytest.approx(1.0)
+
+
+def test_compare_annotations_no_shared_cells(renamed_labels, caplog, add_logger_handler):
+    """Test compare_annotations gives NaN and a warning for a pair without cells labelled in both."""
+    adata = renamed_labels
+    adata.obs.loc[adata.obs_names[::2], "a"] = np.nan
+    adata.obs.loc[adata.obs_names[1::2], "b"] = np.nan
+
+    with caplog.at_level(logging.WARNING), add_logger_handler(celltype_annotation.logger, caplog.handler):
+        ari = celltype_annotation.compare_annotations(adata, ["a", "b"])
+
+    assert np.isnan(ari.loc["a", "b"]) and np.isnan(ari.loc["b", "a"])
+    assert "'a' and 'b'" in caplog.text
+
+
+def test_compare_annotations_duplicate_columns(renamed_labels):
+    """Test compare_annotations raises ValueError for duplicate column names."""
+    with pytest.raises(ValueError, match="duplicate"):
+        celltype_annotation.compare_annotations(renamed_labels, ["a", "b", "a"])
 
 
 def test_compare_annotations_missing_column(renamed_labels):

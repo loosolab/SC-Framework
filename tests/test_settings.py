@@ -135,7 +135,10 @@ def test_user_logging(tmp_path):
 
 def test_model_dir(tmp_path, monkeypatch):
     """Test that model_dir is created with a trailing slash, and that the default creates nothing."""
-    assert settings.model_dir == ""  # default creates no directory
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(settings, "model_dir", "")
+    assert settings.model_dir == ""
+    assert list(tmp_path.iterdir()) == []  # default creates no directory
 
     model_dir = tmp_path / "models"
     monkeypatch.setattr(settings, "model_dir", str(model_dir))
