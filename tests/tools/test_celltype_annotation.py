@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import types
 import warnings
 from pathlib import Path
 
@@ -90,6 +91,49 @@ def scanvi_split(pbmc_labelled):
     query.obs = query.obs.drop(columns=["celltype", "cluster"])
 
     return query, reference
+
+
+@pytest.fixture(scope="module")
+def scanvi_pretrained(pbmc_labelled, tmp_path_factory):
+    """Save tiny pretrained models laid out like the scvi-hub scANVI models.
+
+    The model genes are named 'ID_<symbol>' with the symbols in var['feature_name'],
+    of which the first two are the same symbol. Every third label is 'unknown'.
+
+    Returns
+    -------
+    dict[str, str]
+        Paths to the folders of the scANVI model with the batch key 'batch' ('scanvi'),
+        a scANVI model without batch key ('scanvi_no_batch') and a scVI-only model ('scvi').
+    """
+    import scvi
+
+    scvi.settings.seed = 0
+    ref = pbmc_labelled[:250].copy()
+    ref.var["feature_name"] = ref.var_names
+    ref.var_names = [f"ID_{name}" for name in ref.var_names]
+    ref.var["feature_name"] = ref.var["feature_name"].mask(np.arange(ref.n_vars) == 1, ref.var["feature_name"].iloc[0])
+    ref.layers["counts"] = ref.X.copy()
+    ref.obs["celltype"] = ref.obs["celltype"].cat.add_categories("unknown")
+    ref.obs.loc[ref.obs_names[::3], "celltype"] = "unknown"
+    ref.obs["batch"] = np.where(np.arange(ref.n_obs) % 2, "b2", "b1")
+
+    paths = {}
+    for name, batch_key in [("scanvi", "batch"), ("scanvi_no_batch", None)]:
+        obj = ref.copy()
+        scvi.model.SCVI.setup_anndata(obj, layer="counts", batch_key=batch_key, labels_key="celltype")
+        vae = scvi.model.SCVI(obj)
+        vae.train(max_epochs=2)
+        lvae = scvi.model.SCANVI.from_scvi_model(vae, unlabeled_category="unknown")
+        lvae.train(max_epochs=2)
+
+        paths[name] = str(tmp_path_factory.mktemp(name))
+        lvae.save(paths[name], overwrite=True, save_anndata=True)
+
+    paths["scvi"] = str(tmp_path_factory.mktemp("scvi"))
+    vae.save(paths["scvi"], overwrite=True, save_anndata=True)  # the scVI model without batch key
+
+    return paths
 
 
 @pytest.fixture
@@ -376,10 +420,11 @@ def test_run_celltypist_missing_path(pbmc_labelled, tmp_path, monkeypatch):
 
 
 def test_lazy_imports():
-    """Test sctoolbox imports without celltypist and scvi installed."""
+    """Test sctoolbox imports without celltypist, scvi and huggingface_hub installed."""
     code = ("import sys\n"
             "sys.modules['celltypist'] = None\n"
             "sys.modules['scvi'] = None\n"
+            "sys.modules['huggingface_hub'] = None\n"
             "import sctoolbox\n"
             "import sctoolbox.tools.celltype_annotation\n"
             "import sctoolbox.plotting.clustering\n")
@@ -533,6 +578,173 @@ def test_run_scanvi_reference_labels_only(scanvi_split):
     celltype_annotation.run_scanvi(query, reference, "celltype", **SCANVI_EPOCHS)
 
     assert removed not in set(query.obs["scANVI_pred_celltype"])
+
+
+def assert_scanvi_predictions(adata, pbmc_labelled):
+    """Assert the scANVI columns hold model labels only, never 'unknown', and probabilities."""
+    labels = adata.obs["scANVI_pred_celltype"]
+    assert labels.notna().all()
+    assert len(labels) == adata.n_obs
+    assert set(labels) <= set(pbmc_labelled.obs["celltype"])
+    assert "unknown" not in set(labels)
+    assert adata.obs["scANVI_pred_celltype_probability"].between(0, 1).all()
+
+
+def test_run_scanvi_pretrained(scanvi_split, scanvi_pretrained, pbmc_labelled):
+    """Test run_scanvi_pretrained adds model labels and probabilities without changing the data."""
+    query, _ = scanvi_split
+    query.layers["counts"] = query.X.copy()
+    before_X, before_var_names = query.X.copy(), query.var_names.copy()
+    before_layers = {key: layer.copy() for key, layer in query.layers.items()}
+
+    assert celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"],
+                                                     gene_column="feature_name", query_epochs=2) is None
+
+    assert_scanvi_predictions(query, pbmc_labelled)
+    assert (query.X != before_X).nnz == 0
+    assert query.var_names.equals(before_var_names)
+    assert query.layers.keys() == before_layers.keys()
+    for key, layer in before_layers.items():
+        assert (query.layers[key] != layer).nnz == 0
+
+
+def test_run_scanvi_pretrained_model_var_names(scanvi_split, scanvi_pretrained, pbmc_labelled):
+    """Test run_scanvi_pretrained matches genes by the model var_names if gene_column is None."""
+    query, _ = scanvi_split
+    query.var_names = [f"ID_{name}" for name in query.var_names]
+
+    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], query_epochs=2)
+
+    assert_scanvi_predictions(query, pbmc_labelled)
+
+
+@pytest.mark.parametrize("kwargs, error", [({}, ValueError),  # symbols are not the model var_names
+                                           ({"gene_column": "missing"}, KeyError),
+                                           ({"layer": "missing"}, KeyError),
+                                           ({"batch_column": "missing"}, KeyError)])
+def test_run_scanvi_pretrained_errors(scanvi_split, scanvi_pretrained, kwargs, error):
+    """Test run_scanvi_pretrained raises for no shared genes, missing columns and missing layers."""
+    query, _ = scanvi_split
+
+    with pytest.raises(error):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], **kwargs)
+
+
+def test_run_scanvi_pretrained_scvi_model(scanvi_split, scanvi_pretrained):
+    """Test run_scanvi_pretrained raises a clear ValueError for a scVI-only model."""
+    query, _ = scanvi_split
+
+    with pytest.raises(ValueError, match="scANVI"):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scvi"], gene_column="feature_name")
+
+
+def test_run_scanvi_pretrained_duplicate_var_names(scanvi_split, scanvi_pretrained):
+    """Test run_scanvi_pretrained raises ValueError for non-unique var_names."""
+    query, _ = scanvi_split
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # anndata warns about the non-unique names
+        query.var_names = list(query.var_names[:-1]) + [query.var_names[0]]
+
+    with pytest.raises(ValueError, match="var_names_make_unique"):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], gene_column="feature_name")
+
+
+@pytest.mark.parametrize("fraction", [1, 0.7])
+def test_run_scanvi_pretrained_missing_genes(scanvi_split, scanvi_pretrained, caplog, add_logger_handler, fraction):
+    """Test run_scanvi_pretrained logs the found model genes and warns if more than 20 % are missing."""
+    query, _ = scanvi_split
+    n_model = query.n_vars
+    query = query[:, :int(n_model * fraction)].copy()
+    n_found = query.n_vars - 2  # the first two genes share one symbol in the model and are dropped
+
+    with caplog.at_level(logging.INFO), add_logger_handler(celltype_annotation.logger, caplog.handler):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"],
+                                                  gene_column="feature_name", query_epochs=1)
+
+    assert f"{n_found} of {n_model} model genes found in adata" in caplog.text
+    warnings_logged = [record.getMessage() for record in caplog.records
+                       if record.name == celltype_annotation.logger.name and record.levelno == logging.WARNING]
+    if fraction == 1:
+        assert warnings_logged == []
+    else:
+        assert len(warnings_logged) == 1
+        assert f"{1 - n_found / n_model:.1%}" in warnings_logged[0]
+
+
+def test_run_scanvi_pretrained_hub(scanvi_split, scanvi_pretrained, tmp_path, monkeypatch):
+    """Test run_scanvi_pretrained downloads a hub id to model_dir, settings.model_dir or the default, without network."""
+    import scvi.hub
+    from sctoolbox import settings
+
+    query, _ = scanvi_split
+    calls = []
+
+    def fake_pull(repo_name, cache_dir=None, **kwargs):
+        calls.append((repo_name, cache_dir))
+        return types.SimpleNamespace(local_dir=scanvi_pretrained["scanvi"])
+
+    monkeypatch.setattr(scvi.hub.HubModel, "pull_from_huggingface_hub", fake_pull)
+    kwargs = {"model": "org/name", "gene_column": "feature_name", "query_epochs": 1}
+
+    celltype_annotation.run_scanvi_pretrained(query, model_dir=str(tmp_path), **kwargs)
+    assert calls[-1] == ("org/name", str(tmp_path))
+    assert "scANVI_pred_celltype" in query.obs.columns
+
+    monkeypatch.setattr(settings, "model_dir", str(tmp_path / "models"))
+    celltype_annotation.run_scanvi_pretrained(query, **kwargs)
+    assert calls[-1] == ("org/name", settings.model_dir)  # the setter appends a slash
+
+    monkeypatch.setattr(settings, "model_dir", "")
+    celltype_annotation.run_scanvi_pretrained(query, **kwargs)
+    assert calls[-1] == ("org/name", None)
+
+
+def test_run_scanvi_pretrained_no_cwd_residue(scanvi_split, scanvi_pretrained, monkeypatch, tmp_path):
+    """Test run_scanvi_pretrained leaves no files in the working directory."""
+    monkeypatch.chdir(tmp_path)
+    query, _ = scanvi_split
+
+    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], gene_column="feature_name",
+                                              query_epochs=1)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("model, batch_column", [("scanvi", "sample"),
+                                                 ("scanvi", None),
+                                                 ("scanvi_no_batch", None)])
+def test_run_scanvi_pretrained_batch(scanvi_split, scanvi_pretrained, pbmc_labelled, model, batch_column):
+    """Test run_scanvi_pretrained with and without a batch column and a model without batch key."""
+    query, _ = scanvi_split
+    query.obs["sample"] = np.where(np.arange(query.n_obs) % 2, "q2", "q1")
+
+    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained[model], batch_column=batch_column,
+                                              gene_column="feature_name", query_epochs=1)
+
+    assert_scanvi_predictions(query, pbmc_labelled)
+
+
+def test_run_scanvi_pretrained_no_batch_key(scanvi_split, scanvi_pretrained):
+    """Test run_scanvi_pretrained raises ValueError for a batch column with a model without batch key."""
+    query, _ = scanvi_split
+    query.obs["sample"] = "q1"
+
+    with pytest.raises(ValueError, match="batch key"):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi_no_batch"],
+                                                  batch_column="sample", gene_column="feature_name")
+
+
+def test_run_scanvi_pretrained_no_huggingface_hub(scanvi_split, scanvi_pretrained, monkeypatch):
+    """Test run_scanvi_pretrained needs huggingface_hub for hub ids only."""
+    query, _ = scanvi_split
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+
+    with pytest.raises(ImportError, match=r"scvi-tools\[hub\]"):
+        celltype_annotation.run_scanvi_pretrained(query, model="org/name")
+
+    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], gene_column="feature_name",
+                                              query_epochs=1)
+    assert "scANVI_pred_celltype" in query.obs.columns
 
 
 def test_compare_annotations(renamed_labels):

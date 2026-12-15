@@ -870,6 +870,140 @@ def run_scanvi(adata: sc.AnnData,  # noqa: C901
     _scanvi_map_query(adata, query, lvae, query_epochs, column_added)
 
 
+@deco.log_anndata
+@beartype
+def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
+                          model: str,
+                          layer: Optional[str] = None,
+                          batch_column: Optional[str] = None,
+                          gene_column: Optional[str] = None,
+                          column_added: str = "scANVI_pred_celltype",
+                          query_epochs: Optional[int] = None,
+                          model_dir: Optional[str] = None,
+                          random_state: Optional[int] = 0) -> None:
+    """
+    Predict cell types by mapping the data onto a pretrained scANVI model.
+
+    The query is mapped onto the pretrained model following the scArches approach,
+    without training on a reference. Labels therefore come from the model only.
+
+    The predictions are added to adata.obs in place:
+    - '<column_added>': the predicted cell type per cell
+    - '<column_added>_probability': the highest probability per cell
+
+    Apart from these columns, adata is not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated (the query). The chosen matrix must contain raw counts.
+    model : str
+        Name of a scvi-hub model, e.g. "scvi-tools/tabula-sapiens-heart-scanvi", or path to a local model folder
+        saved with save_anndata=True. See https://huggingface.co/scvi-tools for the available models.
+        A scvi-hub model needs huggingface_hub, e.g. via 'pip install scvi-tools[hub]'.
+    layer : Optional[str], default None
+        Name of the adata layer with the counts. If None, adata.X is used.
+    batch_column : Optional[str], default None
+        Name of an adata.obs column whose values are used as batches. They become new batch categories of the model.
+        If None, all cells form one batch "query".
+    gene_column : Optional[str], default None
+        Name of a model .var column, e.g. "feature_name", whose values match adata.var_names.
+        Values occurring more than once are ambiguous and not used.
+        If None, adata.var_names are matched to the model var_names.
+        Model genes missing in adata are set to zero; a warning is logged if more than 20 % are missing,
+        as the predictions may then be less reliable.
+    column_added : str, default "scANVI_pred_celltype"
+        Name of the adata.obs column the predictions are added to.
+    query_epochs : Optional[int], default None
+        Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
+    model_dir : Optional[str], default None
+        Directory where scvi-hub models are downloaded to.
+        If None, sctoolbox.settings.model_dir is used, or the Hugging Face cache if that is empty.
+    random_state : Optional[int], default 0
+        Random seed for reproducible results. It is set via scvi.settings.seed, which reseeds Python,
+        numpy and torch globally, so it also affects code run afterwards. If None, no seed is set.
+
+    Raises
+    ------
+    KeyError
+        1. If layer is not in adata.layers.
+        2. If batch_column is not in adata.obs.
+        3. If gene_column is not in the model .var.
+    ValueError
+        1. If adata has non-unique var_names.
+        2. If the model cannot be loaded as a scANVI model, e.g. a scVI-only model.
+        3. If batch_column is set, but the model has no batch key.
+        4. If adata and the model share no genes.
+    """
+
+    utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
+    import scvi
+
+    # ---- check input ---- #
+    if layer is not None and layer not in adata.layers:
+        raise KeyError(f"Layer '{layer}' was not found in adata.layers.")
+    if not adata.var_names.is_unique:
+        raise ValueError("adata.var_names are not unique. Please run adata.var_names_make_unique() first.")
+    if batch_column is not None and batch_column not in adata.obs.columns:
+        raise KeyError(f"Column '{batch_column}' was not found in adata.obs.")
+
+    # ---- find or download the model ---- #
+    folder = model
+    if not Path(model).is_dir():
+        utils.checker.check_module("huggingface_hub", "It can be installed with e.g. 'pip install scvi-tools[hub]'.")
+        from scvi.hub import HubModel  # not loaded by import scvi
+        folder = HubModel.pull_from_huggingface_hub(model, cache_dir=model_dir or settings.model_dir or None).local_dir
+        logger.info(f"Using scvi-hub model '{model}' from '{folder}'.")
+
+    try:
+        reference_model = scvi.model.SCANVI.load(folder)
+    except ValueError as err:
+        raise ValueError(f"'{model}' could not be loaded as a scANVI model (only scANVI models are supported, "
+                         f"as they carry a cell type classifier; for scVI-only models see #463): {err}") from err
+
+    setup_args = reference_model.adata_manager.registry["setup_args"]
+    labels_key, batch_key, model_layer = setup_args["labels_key"], setup_args["batch_key"], setup_args["layer"]
+    if batch_column is not None and batch_key is None:
+        raise ValueError(f"Column '{batch_column}' cannot be used, as the model has no batch key.")
+
+    # ---- match genes; names maps the query gene names to the model genes ---- #
+    model_var = reference_model.adata.var
+    if gene_column is None:
+        names = pd.Series(model_var.index, index=model_var.index)
+    else:
+        if gene_column not in model_var.columns:
+            raise KeyError(f"Column '{gene_column}' was not found in the model .var.")
+        ambiguous = model_var[gene_column].duplicated(keep=False)
+        if ambiguous.any():
+            logger.info(f"Not using {ambiguous.sum()} model genes with ambiguous values in '{gene_column}'.")
+        names = pd.Series(model_var.index[~ambiguous], index=model_var[gene_column][~ambiguous].values)
+
+    genes = adata.var_names[adata.var_names.isin(names.index)]
+    if len(genes) == 0:
+        raise ValueError("adata and the model share no genes.")
+    logger.info(f"{len(genes)} of {len(model_var)} model genes found in adata.")
+    missing = 1 - len(genes) / len(model_var)
+    if missing > 0.2:
+        logger.warning(f"{missing:.1%} of the model genes are missing in adata and set to zero. "
+                       "The predictions may be less reliable.")
+
+    # ---- build a minimal query, so adata stays untouched ---- #
+    matrix = adata.X if layer is None else adata.layers[layer]
+    obs = pd.DataFrame({labels_key: setup_args["unlabeled_category"]}, index=adata.obs_names)
+    if batch_key is not None:
+        obs[batch_key] = adata.obs[batch_column].values if batch_column else "query"
+    query = sc.AnnData(X=matrix[:, adata.var_names.get_indexer(genes)],  # fancy indexing copies
+                       obs=obs,
+                       var=pd.DataFrame(index=names[genes].values))
+    if model_layer is not None:
+        query.layers[model_layer] = query.X
+
+    if random_state is not None:
+        scvi.settings.seed = random_state
+
+    _scanvi_map_query(adata, query, reference_model, query_epochs, column_added)
+
+
 #####################################################################
 #                       Compare annotations                         #
 #####################################################################
