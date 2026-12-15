@@ -705,6 +705,43 @@ def run_celltypist(adata: sc.AnnData,
     logger.info(f"Added CellTypist predictions to adata.obs columns: {list(columns)}")
 
 
+@beartype
+def _scanvi_map_query(adata: sc.AnnData,
+                      query: sc.AnnData,
+                      reference_model: Any,
+                      query_epochs: Optional[int],
+                      column_added: str) -> None:
+    """
+    Adapt a trained scANVI model to the query and add its predictions to adata.obs.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object the predictions are added to in place.
+    query : sc.AnnData
+        Minimal query object with the model genes, batch and unlabeled label column. It is modified in place.
+    reference_model : Any
+        Trained scvi.model.SCANVI model.
+    query_epochs : Optional[int]
+        Number of epochs to adapt the model to the query. If None, scvi-tools chooses the number.
+    column_added : str
+        Name of the adata.obs column the predictions are added to.
+    """
+
+    import scvi
+
+    # ---- adapt the model to the query ---- #
+    scvi.model.SCANVI.prepare_query_anndata(query, reference_model)
+    qmodel = scvi.model.SCANVI.load_query_data(query, reference_model)
+    qmodel.train(max_epochs=query_epochs, plan_kwargs={"weight_decay": 0.0})
+
+    # ---- predict ---- #
+    adata.obs[column_added] = pd.Categorical(qmodel.predict())
+    adata.obs[f"{column_added}_probability"] = qmodel.predict(soft=True).max(axis=1).values
+
+    logger.info(f"Added scANVI predictions to adata.obs columns: ['{column_added}', '{column_added}_probability']")
+
+
 @deco.log_anndata
 @beartype
 def run_scanvi(adata: sc.AnnData,  # noqa: C901
@@ -830,16 +867,7 @@ def run_scanvi(adata: sc.AnnData,  # noqa: C901
     lvae = scvi.model.SCANVI.from_scvi_model(vae, unlabeled_category="Unknown")
     lvae.train(max_epochs=scanvi_epochs)
 
-    # ---- adapt the model to the query ---- #
-    scvi.model.SCANVI.prepare_query_anndata(query, lvae)
-    qmodel = scvi.model.SCANVI.load_query_data(query, lvae)
-    qmodel.train(max_epochs=query_epochs, plan_kwargs={"weight_decay": 0.0})
-
-    # ---- predict ---- #
-    adata.obs[column_added] = pd.Categorical(qmodel.predict())
-    adata.obs[f"{column_added}_probability"] = qmodel.predict(soft=True).max(axis=1).values
-
-    logger.info(f"Added scANVI predictions to adata.obs columns: ['{column_added}', '{column_added}_probability']")
+    _scanvi_map_query(adata, query, lvae, query_epochs, column_added)
 
 
 #####################################################################
