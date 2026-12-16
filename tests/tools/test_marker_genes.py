@@ -243,6 +243,20 @@ def test_run_consensus_deg(consensus_adata):
     assert consensus_adata.obs.columns.tolist() == obs_columns
 
 
+def test_run_consensus_deg_gene_symbols(consensus_adata):
+    """Test that gene_symbols adds a symbol column after 'gene' and checks adata.var."""
+
+    consensus_adata.var["symbol"] = "sym_" + consensus_adata.var.index
+    df = _run_consensus(consensus_adata, gene_symbols="symbol")
+
+    assert df.columns[2] == "symbol"
+    assert (df["symbol"] == "sym_" + df["gene"]).all()
+    assert df["gene"].isin(consensus_adata.var_names).all()
+
+    with pytest.raises(KeyError):
+        _run_consensus(consensus_adata, gene_symbols="missing")
+
+
 def test_run_consensus_deg_flags(consensus_adata):
     """Test that consensus_significant requires both tests and the same direction."""
 

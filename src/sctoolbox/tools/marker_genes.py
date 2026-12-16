@@ -938,6 +938,7 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
                       method: Literal["wilcoxon", "t-test", "t-test_overestim_var"] = "wilcoxon",
                       layer: Optional[str] = None,
                       raw_layer: Optional[str] = None,
+                      gene_symbols: Optional[str] = None,
                       confounders: Optional[str | list[str]] = None,
                       min_counts: int = 5,
                       min_cells: int = 10,
@@ -972,6 +973,8 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
         Layer containing the log-normalized data for the single-cell test. Uses .X if None.
     raw_layer : Optional[str], default None
         Layer containing the raw counts for DESeq2. Uses .X if None.
+    gene_symbols : Optional[str], default None
+        Column in adata.var that contains the gene names. If given, it is added to the table as a column after 'gene'. The table is always indexed by adata.var_names.
     confounders : Optional[str | list[str]], default None
         Column(s) in adata.obs containing confounders added to the DESeq2 design.
     min_counts : int, default 5
@@ -990,7 +993,7 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
     Returns
     -------
     pd.DataFrame
-        Table with one row per cluster and gene. Columns prefixed `sc_` come from the single-cell test, columns prefixed
+        Table with one row per cluster and gene, followed by the `gene_symbols` column if given. Columns prefixed `sc_` come from the single-cell test, columns prefixed
         `pb_` from DESeq2, followed by the mean normalized counts per condition, the normalized counts per sample and the
         flags `sc_significant`, `pb_significant` and `consensus_significant`. Genes not tested by DESeq2 have NaN values.
         The table is also stored in adata.uns["sctoolbox"]["consensus_deg"]; adata is not modified otherwise.
@@ -998,7 +1001,7 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
     Raises
     ------
     KeyError
-        If any of the given columns is not found in adata.obs.
+        If any of the given columns is not found in adata.obs, or `gene_symbols` is not found in adata.var.
     ValueError
         1. If `reference` or `alternative` is not a value of `condition_col`.
         2. If no cluster could be tested, i.e. no cluster has at least 2 samples in both conditions.
@@ -1023,6 +1026,8 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
         confounders = [confounders]
 
     utils.checker.check_columns(adata.obs, [cluster_col, sample_col, condition_col] + confounders, name="adata.obs", error=True)
+    if gene_symbols is not None:
+        utils.checker.check_columns(adata.var, [gene_symbols], name="adata.var", error=True)
     for condition in [reference, alternative]:
         if condition not in set(adata.obs[condition_col]):
             raise ValueError(f"'{condition}' is not a value of adata.obs['{condition_col}'].")
@@ -1084,6 +1089,8 @@ def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
         raise ValueError("No cluster could be tested. Each condition needs at least 2 samples per cluster.")
 
     table = pd.concat(tables, ignore_index=True)
+    if gene_symbols is not None:
+        table.insert(2, gene_symbols, table["gene"].map(adata.var[gene_symbols]).values)
     table["sc_significant"] = table["sc_pvals_adj"] < pval_cutoff
     table["pb_significant"] = table["pb_padj"] < pval_cutoff
     same_direction = np.sign(table["sc_logfoldchanges"]) == np.sign(table["pb_log2FoldChange"])
