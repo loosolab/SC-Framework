@@ -614,12 +614,36 @@ def test_run_scanvi_pretrained_model_var_names(scanvi_split, scanvi_pretrained, 
     query, _ = scanvi_split
     query.var_names = [f"ID_{name}" for name in query.var_names]
 
-    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], query_epochs=2)
+    celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], gene_column=None, query_epochs=2)
 
     assert_scanvi_predictions(query, pbmc_labelled)
 
 
-@pytest.mark.parametrize("kwargs, error, match", [({}, ValueError, "share no genes"),  # symbols are not the model var_names
+@pytest.mark.parametrize("prefix, column", [("", "feature_name"), ("ID_", None)])
+def test_run_scanvi_pretrained_gene_column_auto(scanvi_split, scanvi_pretrained, pbmc_labelled, caplog,
+                                                add_logger_handler, prefix, column):
+    """Test run_scanvi_pretrained finds the model gene names matching adata by default and logs the choice."""
+    query, _ = scanvi_split
+    query.var_names = [f"{prefix}{name}" for name in query.var_names]
+
+    with caplog.at_level(logging.INFO), add_logger_handler(celltype_annotation.logger, caplog.handler):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"], query_epochs=1)
+
+    assert_scanvi_predictions(query, pbmc_labelled)
+    choice = f"the model .var column '{column}'" if column else "the model var_names"
+    assert f"Matching genes by {choice} (gene_column='auto')" in caplog.text
+
+
+def test_run_scanvi_pretrained_gene_column_auto_no_match(scanvi_split, scanvi_pretrained):
+    """Test run_scanvi_pretrained raises if no model gene names match adata with gene_column='auto'."""
+    query, _ = scanvi_split
+    query.var_names = [f"X_{name}" for name in query.var_names]
+
+    with pytest.raises(ValueError, match="share no genes"):
+        celltype_annotation.run_scanvi_pretrained(query, model=scanvi_pretrained["scanvi"])
+
+
+@pytest.mark.parametrize("kwargs, error, match", [({"gene_column": None}, ValueError, "share no genes"),  # symbols are not the model var_names
                                                   ({"gene_column": "missing"}, KeyError, "model .var"),
                                                   ({"layer": "missing"}, KeyError, "layers"),
                                                   ({"batch_column": "missing"}, KeyError, "adata.obs")])

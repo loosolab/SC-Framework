@@ -742,6 +742,30 @@ def _scanvi_map_query(adata: sc.AnnData,
     logger.info(f"Added scANVI predictions to adata.obs columns: ['{column_added}', '{column_added}_probability']")
 
 
+@beartype
+def _model_gene_names(model_var: pd.DataFrame, gene_column: Optional[str]) -> pd.Series:
+    """
+    Map the gene names of a model .var column to the model genes.
+
+    Parameters
+    ----------
+    model_var : pd.DataFrame
+        The .var table of the model.
+    gene_column : Optional[str]
+        Name of the model_var column with the gene names. If None, the model var_names are used.
+
+    Returns
+    -------
+    pd.Series
+        The model var_names, indexed by the gene names. Names occurring more than once are ambiguous and left out.
+    """
+
+    if gene_column is None:
+        return pd.Series(model_var.index, index=model_var.index)
+    ambiguous = model_var[gene_column].duplicated(keep=False)
+    return pd.Series(model_var.index[~ambiguous], index=model_var[gene_column][~ambiguous].values)
+
+
 @deco.log_anndata
 @beartype
 def run_scanvi(adata: sc.AnnData,  # noqa: C901
@@ -876,7 +900,7 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
                           model: str,
                           layer: Optional[str] = None,
                           batch_column: Optional[str] = None,
-                          gene_column: Optional[str] = None,
+                          gene_column: Optional[str] = "auto",
                           column_added: str = "scANVI_pred_celltype",
                           query_epochs: Optional[int] = None,
                           model_dir: Optional[str] = None,
@@ -907,10 +931,13 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
         Name of an adata.obs column whose values are used as batches. Values not in the model become new batch
         categories of the model; values equal to a model batch are mapped onto that batch.
         If None, all cells form one batch "query".
-    gene_column : Optional[str], default None
+    gene_column : Optional[str], default "auto"
         Name of a model .var column, e.g. "feature_name", whose values match adata.var_names.
         Values occurring more than once are ambiguous and not used.
         If None, adata.var_names are matched to the model var_names.
+        If "auto", the model var_names or the text column of the model .var matching the most adata.var_names is
+        used (the var_names on a tie), and the choice is logged. E.g. the CELLxGENE-based scvi-hub models have
+        Ensembl IDs as var_names and gene symbols in "feature_name".
         Model genes missing in adata are set to zero; a warning is logged if more than 20 % are missing,
         as the predictions may then be less reliable.
     column_added : str, default "scANVI_pred_celltype"
@@ -984,15 +1011,16 @@ def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
 
     # ---- match genes; names maps the query gene names to the model genes ---- #
     model_var = reference_model.adata.var
-    if gene_column is None:
-        names = pd.Series(model_var.index, index=model_var.index)
-    else:
-        if gene_column not in model_var.columns:
-            raise KeyError(f"Column '{gene_column}' was not found in the model .var.")
-        ambiguous = model_var[gene_column].duplicated(keep=False)
-        if ambiguous.any():
-            logger.info(f"Not using {ambiguous.sum()} model genes with ambiguous values in '{gene_column}'.")
-        names = pd.Series(model_var.index[~ambiguous], index=model_var[gene_column][~ambiguous].values)
+    if gene_column == "auto":
+        candidates = [None] + [c for c in model_var.columns if not pd.api.types.is_numeric_dtype(model_var[c])]
+        gene_column = max(candidates, key=lambda c: adata.var_names.isin(_model_gene_names(model_var, c).index).sum())
+        choice = "the model var_names" if gene_column is None else f"the model .var column '{gene_column}'"
+        logger.info(f"Matching genes by {choice} (gene_column='auto').")
+    elif gene_column is not None and gene_column not in model_var.columns:
+        raise KeyError(f"Column '{gene_column}' was not found in the model .var.")
+    names = _model_gene_names(model_var, gene_column)
+    if len(names) < len(model_var):
+        logger.info(f"Not using {len(model_var) - len(names)} model genes with ambiguous values in '{gene_column}'.")
 
     genes = adata.var_names[adata.var_names.isin(names.index)]
     if len(genes) == 0:
