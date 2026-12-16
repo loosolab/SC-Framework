@@ -61,9 +61,11 @@ make -C docs html   # full Sphinx build — the authoritative check for renderab
 **Shared-checkout permissions.** Where the checkout lives on a share and Claude runs as a different OS user than the developer (e.g. `claude-user` vs. the developer's uid), files the developer creates with the default `umask 022` are read-only for Claude, which blocks edits, `scripts/add_change.py` (`CHANGES.md`, `_version.py`) and the docs build (`build_api.py` rewrites `docs/source/API/*.rst`). Without admin rights and without changing the shell profile, the developer fixes it from the repo root and keeps it fixed for the working session only:
 
 ```bash
-find . -path ./.git -prune -o -exec chmod a+rwX {} +   # make existing files and directories writable for both users
-umask 000                                               # current terminal only — gone when it closes; git checkouts/pulls in it create writable files
+find . -exec chmod a+rwX {} +   # make existing files and directories writable for both users, .git included
+umask 000                       # current terminal only — gone when it closes; git checkouts/pulls/new branches in it create writable files
 ```
+
+`.git` is included on purpose: in commit mode `claude`, a branch the developer created (`.git/refs/heads/<branch>`, `.git/logs/refs/heads/<branch>`) is otherwise read-only for Claude, and the commit fails after writing a loose object. `scripts/check_dev_env.py --git` checks this up front.
 
 For a single command instead of the whole terminal: `(umask 000; git pull)`. If files were created in another terminal, rerun the `find … chmod` line.
 

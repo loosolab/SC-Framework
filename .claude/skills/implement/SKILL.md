@@ -22,8 +22,8 @@ without a path, ask for one.
    `**Test command for this plan:**`). If absent, stop — tell the user the
    plan is missing its gate and to re-run `/plan`.
 2. Confirm the command is invocable (the env may have changed since `/design`
-   verified it): follow `sys-env-check` with the env name and scope from
-   `plan.md` / `design.md`. If it returns `blocked`, stop and surface the gap.
+   verified it): follow `sys-env-check` with the env name, scope and commit mode
+   from `plan.md` / `design.md`. If it returns `blocked`, stop and surface the gap.
 3. **Resolve the commit mode.** Read `**Commit mode:**` from `plan.md` (fall
    back to `design.md` `## Scope`). `manual` → no step here commits.
    `claude (Name <email>)` → every `sys-commit` call passes that author. Missing

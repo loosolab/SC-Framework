@@ -70,7 +70,8 @@ If neither is given, ask the user what they want to design.
    step 3, follow the shared `sys-env-check` procedure — before any `design.md`
    is written — to confirm the env exists and carries the tooling the chosen
    scope needs, offering to install anything missing. Pass the confirmed env
-   name and the chosen scope. If it returns `proceeding-regardless`, note that
+   name, the chosen scope and the commit mode (`claude` adds the `.git` write
+   check). If it returns `proceeding-regardless`, note that
    choice in **Open questions**; if it returns `blocked`, stop and surface the
    gap. Do not advance otherwise.
 
