@@ -131,3 +131,16 @@ def test_user_logging(tmp_path):
         content = f.read()
     assert "test_info2" not in content  # previous log was overwritten
     assert "test_info3" in content      # new log is there
+
+
+def test_model_dir(tmp_path, monkeypatch):
+    """Test that model_dir is created with a trailing slash, and that the default creates nothing."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(settings, "model_dir", "")
+    assert settings.model_dir == ""
+    assert list(tmp_path.iterdir()) == []  # default creates no directory
+
+    model_dir = tmp_path / "models"
+    monkeypatch.setattr(settings, "model_dir", str(model_dir))
+    assert model_dir.is_dir()
+    assert settings.model_dir.endswith("/")

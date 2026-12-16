@@ -1180,7 +1180,8 @@ def plot_heatmap(data_frame: pd.DataFrame,
                  y_label: Optional[str] = None,
                  figsize: tuple[int, int] = (10, 10),
                  rotation_x: int = 45,
-                 rotation_y: int = 0
+                 rotation_y: int = 0,
+                 save: Optional[str] = None
                  ) -> plt.Axes:
     """
     Plot a heatmap from the given data frame.
@@ -1220,6 +1221,8 @@ def plot_heatmap(data_frame: pd.DataFrame,
         Rotation of x-axis tick labels.
     rotation_y : int, default=0
         Rotation of y-axis tick labels.
+    save : str, default=None
+        Filename to save the figure.
 
     Returns
     -------
@@ -1254,5 +1257,7 @@ def plot_heatmap(data_frame: pd.DataFrame,
         ax.set_xlabel(x_label)
     if y_label is not None:
         ax.set_ylabel(y_label)
+
+    _save_figure(save)
 
     return ax

@@ -157,7 +157,9 @@ deseq2 = [
     'pydeseq2>=0.5.4'  # https://github.com/scverse/PyDESeq2/pull/436
 ]
 annotation = [
-    'markerRepo>=0.1.5'
+    'markerRepo>=0.1.5',
+    'celltypist',
+    'scvi-tools[hub]'
 ]
 proportion = [
     'scanpro>=0.5.0'  # scanpro < 0.3.1 needs statannotations which causes versioning issues
@@ -356,6 +358,7 @@ skip = './src/sctoolbox/data,./atac_analysis/notebooks/test_data,./tests/data,.c
 
 # Comma-separated list of words to ignore (case-sensitive)
 #ignore-words-list = 'sur,nd,te,mytechnicalterm'  # codespell:ignore
+ignore-words-list = 'scarches'
 
 # Comma-separated list of words to ignore in URIs and emails (case-sensitive)
 uri-ignore-words-list = 'gost'

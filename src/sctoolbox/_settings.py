@@ -50,6 +50,8 @@ class SctoolboxConfig(object):
         The resolution in dots per inch used when saving report plots.
     repo_dir : str
         The path where additional repositories may be stored.
+    model_dir : str
+        Directory to store downloaded models in, e.g. CellTypist models. "" uses the tool's own default location.
     """
 
     __name__ = "SctoolboxConfig"  # added to enable sphinx autodoc
@@ -77,7 +79,8 @@ class SctoolboxConfig(object):
                  overwrite_log: bool = False,     # Overwrite log file if it already exists; default is to append
                  dpi: float = 600,                # The resolution in dots per inch, used to save figures.
                  report_dpi: float = 200,         # The resolution in dots per inch, used for report figures.
-                 repo_dir: str = ""               # The path to additional repositores.
+                 repo_dir: str = "",              # The path to additional repositores.
+                 model_dir: str = ""              # Directory to store downloaded models in, e.g. CellTypist models.
                  ) -> None:
 
         self.create_dirs = create_dirs  # must be set first to avoid error when creating directories
@@ -152,7 +155,7 @@ class SctoolboxConfig(object):
                 self._validate_string(value)
 
         # Additional attribute-specific checks
-        if key in ["figure_dir", "table_dir", "adata_input_dir", "adata_output_dir", "report_dir", "repo_dir"]:
+        if key in ["figure_dir", "table_dir", "adata_input_dir", "adata_output_dir", "report_dir", "repo_dir", "model_dir"]:
             value = os.path.join(value, '')  # add trailing slash if not present
             self._create_dir(value)
 

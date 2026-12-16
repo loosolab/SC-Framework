@@ -72,7 +72,16 @@ The analysis was performed with the SC-Framework (Schultheis et al., doi: 10.101
 {%- endif -%}
 {#- ----- cell type annotation notebook -#}
 {%- if args["annotation"] -%}
-    Cell groups were annotated using the SC-Frameworks MarkerRepo (https://github.com/loosolab/MarkerRepo), a tool to identify cell types based on matches between marker genes and its internal database. {##} 
+    {#- selected method -#}
+    {%- if args["annotation"].method == "SCSA" -%}
+        Cell groups were annotated using SCSA (Cao et al., doi: 10.3389/fgene.2020.00490) on marker lists of the SC-Frameworks MarkerRepo (https://github.com/loosolab/MarkerRepo). {##}
+    {%- else -%}
+        Cell groups were annotated using the SC-Frameworks MarkerRepo (https://github.com/loosolab/MarkerRepo), a tool to identify cell types based on matches between marker genes and its internal database. {##} 
+    {%- endif -%}
+    {#- comparison -#}
+    {%- if args["annotation"].compared -%}
+        The annotations of all enabled methods were compared by the adjusted Rand index (ARI). {##}
+    {%- endif -%}
 {%- endif -%}
 {#- ----- GSEA -#}
 {%- if args["GSEA"] -%}
