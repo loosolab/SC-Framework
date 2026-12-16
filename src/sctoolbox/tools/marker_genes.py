@@ -825,7 +825,7 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
     # check if each sample has at most one condition, i.e. a n:1 relation
     multiple_relations = {}
     for i in set(sample_df.index):
-        val = sample_df.loc[i]
+        val = sample_df.loc[[i]]  # list index keeps a DataFrame, also with confounders
         if len(val) > 1:
             conds = list(val[condition_col].tolist())
             multiple_relations[i] = conds
@@ -864,7 +864,7 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
         adata = adata[adata.obs[condition_col].isin(contrast_conditions)]
 
         # Remove samples not in contrasts
-        sample_df = sample_df[sample_df["condition"].isin(contrast_conditions)]
+        sample_df = sample_df[sample_df[condition_col].isin(contrast_conditions)]
 
     # Build count matrix
     logger.debug("Building count matrix")
@@ -925,6 +925,173 @@ def run_deseq2(adata: sc.AnnData,  # noqa: C901
     utils.adata.add_uns_info(adata, "deseq_result", deseq_table)
 
     return deseq_table
+
+
+@deco.log_anndata
+@beartype
+def run_consensus_deg(adata: sc.AnnData,  # noqa: C901
+                      cluster_col: str,
+                      sample_col: str,
+                      condition_col: str,
+                      reference: str,
+                      alternative: str,
+                      method: Literal["wilcoxon", "t-test", "t-test_overestim_var"] = "wilcoxon",
+                      layer: Optional[str] = None,
+                      raw_layer: Optional[str] = None,
+                      confounders: Optional[str | list[str]] = None,
+                      min_counts: int = 5,
+                      min_cells: int = 10,
+                      technical_replicates: int = 1,
+                      random_state: int = 0,
+                      pval_cutoff: float = 0.05,
+                      threads: Optional[int] = None) -> pd.DataFrame:
+    """
+    Run a single-cell test and a pseudobulk DESeq2 test per cluster and combine them into one consensus table.
+
+    For each cluster, the cells of the reference and alternative condition are compared with scanpy's rank_genes_groups
+    (cells as observations) and with pyDESeq2 on pseudobulks per sample (samples as observations).
+    A gene is consensus significant if both adjusted p-values are below `pval_cutoff` and both fold changes point in the same direction.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Anndata object containing log-normalized expression and raw counts.
+    cluster_col : str
+        Column in adata.obs containing the clusters to test.
+    sample_col : str
+        Column in adata.obs containing the sample names.
+    condition_col : str
+        Column in adata.obs containing the conditions.
+    reference : str
+        Condition used as reference, e.g. a control.
+    alternative : str
+        Condition compared to the reference. Positive fold changes mean higher expression in `alternative`.
+    method : Literal["wilcoxon", "t-test", "t-test_overestim_var"], default "wilcoxon"
+        Method of the single-cell test, forwarded to scanpy.tl.rank_genes_groups.
+    layer : Optional[str], default None
+        Layer containing the log-normalized data for the single-cell test. Uses .X if None.
+    raw_layer : Optional[str], default None
+        Layer containing the raw counts for DESeq2. Uses .X if None.
+    confounders : Optional[str | list[str]], default None
+        Column(s) in adata.obs containing confounders added to the DESeq2 design.
+    min_counts : int, default 5
+        Minimum number of counts per gene to be tested by DESeq2.
+    min_cells : int, default 10
+        Minimum number of cells of a sample within a cluster. Samples with fewer cells are removed from that cluster.
+    technical_replicates : int, default 1
+        Split the cells of each sample at random into this many pseudo-samples for DESeq2. 1 means no splitting.
+    random_state : int, default 0
+        Seed for the random split into technical replicates.
+    pval_cutoff : float, default 0.05
+        Cutoff of the adjusted p-values for the significance flags.
+    threads : Optional[int], default None
+        Number of threads used by DESeq2. If None, sctoolbox.settings.get_threads is used.
+
+    Returns
+    -------
+    pd.DataFrame
+        Table with one row per cluster and gene. Columns prefixed `sc_` come from the single-cell test, columns prefixed
+        `pb_` from DESeq2, followed by the mean normalized counts per condition, the normalized counts per sample and the
+        flags `sc_significant`, `pb_significant` and `consensus_significant`. Genes not tested by DESeq2 have NaN values.
+        The table is also stored in adata.uns["sctoolbox"]["consensus_deg"]; adata is not modified otherwise.
+
+    Raises
+    ------
+    KeyError
+        If any of the given columns is not found in adata.obs.
+    ValueError
+        1. If `reference` or `alternative` is not a value of `condition_col`.
+        2. If no cluster could be tested, i.e. no cluster has at least 2 samples in both conditions.
+
+    See Also
+    --------
+    sctoolbox.tools.marker_genes.run_deseq2
+
+    Notes
+    -----
+    The method is adapted from `rank_genes_consensus` of DOTools (MIT license, https://github.com/davidrm-bio/DOTools_py),
+    without the methods that need R.
+    Needs the package 'pydeseq2' to be installed (sctoolbox [deseq2] extra).
+    Clusters in which a condition has fewer than 2 samples are skipped with a warning.
+    Technical replicates make such clusters testable, but they do not fix pseudoreplication:
+    cells of the same sample are not independent, so the pseudobulk p-values of such clusters are too optimistic.
+    """  # noqa: DOC502
+
+    if confounders is None:
+        confounders = []
+    elif not isinstance(confounders, list):
+        confounders = [confounders]
+
+    utils.checker.check_columns(adata.obs, [cluster_col, sample_col, condition_col] + confounders, name="adata.obs", error=True)
+    for condition in [reference, alternative]:
+        if condition not in set(adata.obs[condition_col]):
+            raise ValueError(f"'{condition}' is not a value of adata.obs['{condition_col}'].")
+
+    rng = np.random.default_rng(random_state)
+    tables = []
+    clusters = adata.obs[cluster_col].astype("category").cat.remove_unused_categories().cat.categories
+    for cluster in clusters:
+        # copy keeps all uns writes of scanpy and run_deseq2 off the given adata
+        adata_sub = adata[(adata.obs[cluster_col] == cluster) & adata.obs[condition_col].isin([reference, alternative])].copy()
+
+        # remove samples with too few cells as a slice, which also drops the unused categories
+        cell_counts = adata_sub.obs[sample_col].value_counts()
+        adata_sub = adata_sub[adata_sub.obs[sample_col].isin(cell_counts.index[cell_counts >= min_cells])].copy()
+
+        deseq_sample_col = sample_col
+        if technical_replicates > 1:
+            # split the cells of each sample at random into pseudo-samples <sample>_<k>
+            deseq_sample_col = "technical_replicate"
+            labels = pd.Series("", index=adata_sub.obs_names, dtype=object)
+            for sample in adata_sub.obs[sample_col].unique():
+                cells = np.flatnonzero(adata_sub.obs[sample_col] == sample)
+                rng.shuffle(cells)
+                for k, group in enumerate(np.array_split(cells, technical_replicates), start=1):
+                    labels.iloc[group] = f"{sample}_{k}"
+            adata_sub.obs[deseq_sample_col] = labels.values
+
+        n_samples = adata_sub.obs.groupby(condition_col, observed=True)[deseq_sample_col].nunique()
+        if min(n_samples.get(reference, 0), n_samples.get(alternative, 0)) < 2:
+            logger.warning(f"Skipping cluster '{cluster}': '{reference}' and '{alternative}' need at least 2 samples with at least {min_cells} cells each.")
+            continue
+
+        if technical_replicates > 1:
+            n_real = adata_sub.obs.groupby(condition_col, observed=True)[sample_col].nunique()
+            for condition in [reference, alternative]:
+                if n_real[condition] < 2:
+                    logger.warning(f"Cluster '{cluster}': condition '{condition}' has fewer than 2 samples and is only tested through technical replicates. The result rests on pseudoreplication.")
+
+        # single-cell test
+        adata_sub.obs[condition_col] = adata_sub.obs[condition_col].astype("category")
+        sc.tl.rank_genes_groups(adata_sub, groupby=condition_col, groups=[alternative], reference=reference,
+                                method=method, pts=True, layer=layer, use_raw=False)
+        sc_table = sc.get.rank_genes_groups_df(adata_sub, group=alternative).drop(columns="pct_nz_group")
+        sc_table = sc_table.rename(columns={"names": "gene"}).set_index("gene").add_prefix("sc_")
+        pts = adata_sub.uns["rank_genes_groups"]["pts"]
+        for condition in [reference, alternative]:
+            sc_table[f"sc_pts_{condition}"] = pts.loc[sc_table.index, condition]
+
+        # pseudobulk test
+        pb_table = run_deseq2(adata_sub, deseq_sample_col, condition_col, confounders=confounders, layer=raw_layer,
+                              contrasts=[(reference, alternative)], min_counts=min_counts, threads=threads)
+        pb_table.columns = [c.replace(f"{alternative}|{reference}_", "pb_") for c in pb_table.columns]
+
+        table = sc_table.merge(pb_table, left_index=True, right_index=True, how="left").reset_index()
+        table.insert(0, "cluster", cluster)
+        tables.append(table)
+
+    if not tables:
+        raise ValueError("No cluster could be tested. Each condition needs at least 2 samples per cluster.")
+
+    table = pd.concat(tables, ignore_index=True)
+    table["sc_significant"] = table["sc_pvals_adj"] < pval_cutoff
+    table["pb_significant"] = table["pb_padj"] < pval_cutoff
+    same_direction = np.sign(table["sc_logfoldchanges"]) == np.sign(table["pb_log2FoldChange"])
+    table["consensus_significant"] = table["sc_significant"] & table["pb_significant"] & same_direction
+
+    utils.adata.add_uns_info(adata, "consensus_deg", table)
+
+    return table
 
 
 @deco.log_anndata
