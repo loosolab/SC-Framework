@@ -30,7 +30,9 @@ including every scope's extra checks.
 It also checks that the files and directories the workflow edits are writable
 for the current user. On a shared checkout another user may own them (umask
 022), which otherwise only surfaces mid-implementation; the report prints a
-session-only fix for exactly the affected paths.
+session-only fix for exactly the affected paths. With ``--git`` (commit mode
+``claude``) it also checks what a commit writes in ``.git``: a branch the
+developer created is otherwise read-only for Claude and the commit fails.
 
 Examples
 --------
@@ -81,6 +83,10 @@ SCOPE_WRITE_PATHS = {
 }
 # Generated directories that need no write check.
 SKIP_DIRS = {"__pycache__", ".ipynb_checkpoints"}
+# What a commit writes in .git (--git): the index, the branch refs and their logs (not the
+# remote-tracking refs); under objects/ only the directories, as object files are read-only by design.
+GIT_WRITE_PATHS = (".git/index", ".git/refs/heads", ".git/logs/HEAD", ".git/logs/refs/heads")
+GIT_OBJECTS = ".git/objects"
 
 
 def load_groups(pyproject: Path) -> dict[str, list]:
@@ -308,7 +314,7 @@ def check_editable_install() -> tuple[bool, str]:
     return False, "importable but NOT editable (pip install -e .)"
 
 
-def check_write_access(scopes: list[str]) -> list[str]:
+def check_write_access(scopes: list[str], git: bool = False) -> list[str]:
     """Check the paths the workflow edits are writable; return the failures.
 
     Directories are checked too, because ``Edit`` and many scripts write through
@@ -319,6 +325,8 @@ def check_write_access(scopes: list[str]) -> list[str]:
     ----------
     scopes : list[str]
         The requested scopes; empty means every scope.
+    git : bool, default False
+        Also check what a commit writes in ``.git`` (commit mode ``claude``).
 
     Returns
     -------
@@ -330,6 +338,10 @@ def check_write_access(scopes: list[str]) -> list[str]:
         roots.extend(SCOPE_WRITE_PATHS[scope])
 
     blocked: list[str] = []
+    if git and Path(GIT_OBJECTS).is_dir():
+        roots.extend(GIT_WRITE_PATHS)
+        dirs = [Path(dirpath) for dirpath, _, _ in os.walk(GIT_OBJECTS)]
+        blocked += [str(d) for d in dirs if not os.access(d, os.W_OK)]
     for root in dict.fromkeys(roots):
         path = Path(root)
         if not path.exists() or path.is_symlink():
@@ -373,6 +385,11 @@ def main() -> int:
         default=PYPROJECT_PATH,
         help="path to pyproject.toml (default: ./pyproject.toml).",
     )
+    parser.add_argument(
+        "--git",
+        action="store_true",
+        help="also check that a commit can write to .git (commit mode claude).",
+    )
     args = parser.parse_args()
 
     groups_table = load_groups(args.pyproject)
@@ -390,13 +407,13 @@ def main() -> int:
 
     missing += check_groups(group_names, groups_table)
     missing += check_extras(check_nbconvert, check_pandoc, check_scar)
-    blocked = check_write_access(scopes)
+    blocked = check_write_access(scopes, git=args.git)
 
     print()
     if blocked:
         print(f"FAILED: {len(blocked)} workflow path(s) not writable for this user.")
         print("Fix for this session (run by the owner, from the repository root):")
-        roots = sorted({Path(p).parts[0] for p in blocked})
+        roots = sorted({Path(p).parts[0] for p in blocked})  # .git/... → .git: the whole of .git
         print(f"  find {' '.join(roots)} -exec chmod a+rwX {{}} +")
         print("  umask 000   # current terminal only, keeps new checkouts/pulls writable\n")
     if missing:
