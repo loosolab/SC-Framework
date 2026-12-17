@@ -535,6 +535,32 @@ Add this decorator to a function that receives an AnnData object. Not every func
 .. note::
   The order of decorators is important! ``@beartype`` should always be directly above the function.
 
+Logging
+~~~~~~~
+
+The `sctoolbox` has its own logger, provided by :class:`sctoolbox.settings <sctoolbox.SctoolboxConfig>`. Use it for every message to the user instead of ``print()`` or a logger of your own (``logging.getLogger``). This way all messages share one format, follow the verbosity chosen by the user and end up in the log file. Get the logger once at the top of the submodule:
+
+.. code-block:: python
+
+  from sctoolbox._settings import settings
+  logger = settings.logger
+
+  def my_new_function(adata):
+      logger.info("Computing the neighbor graph...")
+      ...
+
+Choose the level by how important the message is:
+
+- ``logger.debug`` for details that help with debugging, e.g. intermediate values or parameters passed to other tools.
+- ``logger.info`` for progress and results, e.g. which step is running or how many cells were removed.
+- ``logger.warning`` for something the user should notice, while the function can still continue, e.g. a fallback to a default value. Use ``logger.warning``, not the deprecated ``logger.warn``.
+- ``logger.error`` for errors the function reports, but does not stop for. An error that should stop the function is raised as an exception instead.
+
+Users control the output through the settings, so functions should not change them:
+
+- ``settings.verbosity`` sets which messages are shown: ``0`` errors only, ``1`` (default) info and above, ``2`` everything including debug messages with time stamp and function name.
+- ``settings.log_file`` additionally writes the messages to a file. The file ignores ``settings.verbosity`` and always receives every message, debug included, with time stamp and function name. ``settings.overwrite_log`` decides whether an existing file is overwritten or appended to. :meth:`settings.close_logfile() <sctoolbox.SctoolboxConfig.close_logfile>` closes the file (see `Final cells`_).
+
 Doc-string
 ~~~~~~~~~~
 
