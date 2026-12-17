@@ -208,3 +208,7 @@ atac_analysis/repositories/
 
 # Per-user Claude Code settings (e.g. prefix-env allow rules) — local only, never committed
 .claude/settings.local.json
+
+# BCU kit: scratch files and session logs of Claude sessions — local only, never committed
+/_scratch/
+/log/
