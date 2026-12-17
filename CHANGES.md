@@ -14,6 +14,7 @@
 - add run_consensus_deg for per-cluster consensus DGE (#479)
 - add CellTypist and scANVI cell type annotation (reference or pretrained scvi-hub model via `run_scanvi_pretrained`), annotation comparison and selected-method reporting (#480)
 - add save parameter to plot_heatmap (#480)
+- add logging section to the development docs (#467)
 
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)
