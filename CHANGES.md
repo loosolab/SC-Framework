@@ -15,6 +15,7 @@
 - add CellTypist and scANVI cell type annotation (reference or pretrained scvi-hub model via `run_scanvi_pretrained`), annotation comparison and selected-method reporting (#480)
 - add save parameter to plot_heatmap (#480)
 - add logging section to the development docs (#467)
+- pin torch<2.16, which breaks the scvi-tools import via pyro-ppl
 
 ### Changes to notebooks
 - replace deprecated pandas inplace and scvelo neighbor calls and fix AnnData view warnings (#478)

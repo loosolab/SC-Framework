@@ -138,7 +138,8 @@ batch_correction = [
     'bbknn',
     'harmonypy<=0.0.10',  # latest scanpy version is incompatible with newest harmonypy version: https://github.com/scverse/scanpy/issues/3940
     'scanorama',
-    'scvi-tools'
+    'scvi-tools',
+    'torch<2.16'  # is a scvi-tools dependency; pyro-ppl 1.9.2 (via scvi-tools) fails on import with torch 2.16 (torch.jit.script missing)
 ]
 receptor_ligand = [
     'pycirclize>=1.10.1',
@@ -159,7 +160,8 @@ deseq2 = [
 annotation = [
     'markerRepo>=0.1.5',
     'celltypist',
-    'scvi-tools[hub]'
+    'scvi-tools[hub]',
+    'torch<2.16'  # see batch_correction
 ]
 proportion = [
     'scanpro>=0.5.0'  # scanpro < 0.3.1 needs statannotations which causes versioning issues
