@@ -534,7 +534,7 @@ def _rec_search(var: Union[Dict, pd.DataFrame], path: List[str], repl: Tuple[str
             path_str = f".{path[0]}{tmp_path}"
 
             logger.warning(f"Found pd.DataFrame in {path_str} with '{repl[0]}' in column name(s) ({col_names}), which is prohibited as of anndata>=0.12. Replacing with '{repl[1]}'.")
-            var.rename(columns={n: n.replace(*repl) for n in col_names}, inplace=True)
+            var.columns = var.rename(columns={n: n.replace(*repl) for n in col_names}).columns
     else:
         # recursively check dict
         # go through all items
@@ -888,17 +888,17 @@ def prepare_for_cellxgene(adata: sc.AnnData,  # noqa: C901
             drop = False
 
         if drop is not False:
-            sec_table.drop(columns=drop, inplace=True)
+            sec_table = sec_table.drop(columns=drop)
 
             # drop matching color maps
             for col in drop:
                 if f"{col}_colors" in obj.uns.keys():
                     obj.uns.pop(f"{col}_colors")
-        fill_na(sec_table, inplace=True, replace={"category": "NA", "str": "NA"})
+        fill_na(sec_table, inplace=True, replace={"bool": False, "str": "NA", "float": 0, "int": 0, "category": "NA"})
 
         # rename columns
         if rename:
-            sec_table.rename(columns=rename, inplace=True)
+            sec_table = sec_table.rename(columns=rename)
 
             # rename color maps
             for old, new in rename.items():
@@ -911,6 +911,9 @@ def prepare_for_cellxgene(adata: sc.AnnData,  # noqa: C901
                 sec_table[c] = sec_table[c].astype('float64')
 
         sec_table.index.names = ['index']
+
+        # write the cleaned table back, as drop/rename returned a new object
+        setattr(obj, axis, sec_table)
 
     out = adata if inplace else adata.copy()
 

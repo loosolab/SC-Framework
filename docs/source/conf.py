@@ -16,6 +16,7 @@ import sys
 import glob
 import json
 import shutil
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath('.'))
 import build_api
@@ -44,7 +45,8 @@ extensions = ['matplotlib.sphinxext.plot_directive',  # for plot examples in doc
               "nbsphinx",
               "nbsphinx_link",
               "myst_parser",
-              "sphinxcontrib.youtube"
+              "sphinxcontrib.youtube",
+              "sphinx_sitemap"  # sitemap.xml for search engines
               ]
 
 source_suffix = {
@@ -112,8 +114,8 @@ plot_include_source = True
 plot_html_show_source_link = False
 plot_formats = [("png", 90)]
 plot_html_show_formats = False
-plot_pre_code = open("plot_pre_code.py").read()
-utils_pre_code = open("utils_pre_code.py").read()
+plot_pre_code = Path("plot_pre_code.py").read_text()
+utils_pre_code = Path("utils_pre_code.py").read_text()
 
 plot_rcparams = {'savefig.bbox': 'tight'}  # make sure plots are not cut off in the docs
 plot_apply_rcparams = True                 # if context option is used
@@ -137,3 +139,8 @@ html_css_files = [
 html_js_files = [
     'js/custom.js',
 ]
+
+# -- Sitemap (sphinx-sitemap) ------------------------------------------------
+
+html_baseurl = "https://loosolab.pages.gwdg.de/software/sc_framework/"  # trailing slash required
+sitemap_url_scheme = "{link}"  # default "{lang}{version}{link}" would add a non-existent "en/" segment

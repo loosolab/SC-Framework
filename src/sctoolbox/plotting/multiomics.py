@@ -4,7 +4,6 @@ import muon as mu
 import pandas as pd
 import numpy as np
 from pathlib import Path
-import warnings
 import math
 import scanpy as sc
 
@@ -179,7 +178,7 @@ def visualize_cluster_comparison(mdata: mu.MuData,  # noqa: C901
     plt.tight_layout(rect=[0, 0, 1, 0.98])
 
     # Remove temporary clustering columns
-    mdata.obs.drop(columns=[f"{modality_1}:tmp_cluster_names", f"{modality_2}:tmp_cluster_names"], inplace=True)
+    mdata.obs = mdata.obs.drop(columns=[f"{modality_1}:tmp_cluster_names", f"{modality_2}:tmp_cluster_names"])
 
     _save_figure(save)
 
@@ -427,16 +426,12 @@ def visualize_modality_grid(mdata: mu.MuData,
 
             # Plot embedding scatter
             ax = axes[row_i, col_i]
-            # Suppress warnings
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", category=UserWarning)
-
-                mu.pl.embedding(mdata_copy, embedding, color=[f"{best_match}:cells color"],
-                                palette={"shared": "purple",
-                                         f"{modality_1}:{mod1_cluster}": "darksalmon",
-                                         f"{modality_2}:{mod2_cluster}": "skyblue",
-                                         "No assignment": "lightgrey"},
-                                ax=ax, show=False)
+            mu.pl.embedding(mdata_copy, embedding, color=[f"{best_match}:cells color"],
+                            palette={"shared": "purple",
+                                     f"{modality_1}:{mod1_cluster}": "darksalmon",
+                                     f"{modality_2}:{mod2_cluster}": "skyblue",
+                                     "No assignment": "lightgrey"},
+                            ax=ax, show=False)
 
             # Remove plotting column from mudata
             mdata_copy.obs = mdata_copy.obs.drop(labels=f"{best_match}:cells color", axis=1)

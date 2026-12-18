@@ -1,6 +1,7 @@
 """Plots for marker genes e.g. as results of sc.tl.rank_genes_groups."""
 
 import scanpy as sc
+import anndata
 import numpy as np
 import qnorm
 import pandas as pd
@@ -105,8 +106,8 @@ def rank_genes_plot(adata: sc.AnnData,  # noqa: C901
         if "sctoolbox_params" in adata.uns[key] and "index" in adata.uns[key]["sctoolbox_params"]:
             adata = adata[:, ~adata.var[adata.uns[key]["sctoolbox_params"]["index"]].isna()].copy()  # remove na
             # make the column unique same as .make_var_names_unique
-            adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = sc.anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
-            adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"], inplace=True)
+            adata.var[adata.uns[key]["sctoolbox_params"]["index"]] = anndata.utils.make_index_unique(adata.var[adata.uns[key]["sctoolbox_params"]["index"]].astype(str), join="_")
+            adata.var = adata.var.set_index(adata.uns[key]["sctoolbox_params"]["index"])
 
         if style == "dots":
             g = sc.pl.rank_genes_groups_dotplot(adata,
@@ -313,7 +314,7 @@ def grouped_violin(adata: sc.AnnData,  # noqa: C901
         id_vars = [v for v in id_vars if v is not None]
 
         value_name = "Expression" if not normalize else "Normalized expression"
-        obs_table.reset_index(inplace=True)
+        obs_table = obs_table.reset_index()
         obs_table = obs_table.melt(id_vars=id_vars, value_vars=x,
                                    var_name="Gene", value_name=value_name)
         x_var = "Gene"
@@ -438,7 +439,7 @@ def group_expression_boxplot(adata: sc.AnnData,
         # Normalize to 0-1 across groups (per gene)
         scaler = MinMaxScaler()
         gene_table = gene_table.T
-        gene_table[gene_table.columns] = scaler.fit_transform(gene_table[gene_table.columns])
+        gene_table = pd.DataFrame(scaler.fit_transform(gene_table), index=gene_table.index, columns=gene_table.columns)
         y_label = y_label if y_label is not None else "Normalized expression"
     else:
         gene_table = gene_table.T
@@ -446,7 +447,7 @@ def group_expression_boxplot(adata: sc.AnnData,
 
     # Melt to long format
     gene_table_melted = gene_table.reset_index().melt(id_vars="index", var_name="gene")
-    gene_table_melted.rename(columns={"index": groupby}, inplace=True)
+    gene_table_melted = gene_table_melted.rename(columns={"index": groupby})
 
     # Subset to input gene list
     gene_table_melted = gene_table_melted[gene_table_melted["gene"].isin(gene_list)]

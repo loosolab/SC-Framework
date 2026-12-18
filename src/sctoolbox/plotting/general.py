@@ -589,13 +589,10 @@ def boxplot(dt: pd.DataFrame,
         # TODO: check if ax is an ax object
         pass
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=FutureWarning, message="iteritems is deprecated*")
-
-        dt_melt = dt.melt()
-        ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
-        ax.set_xlabel("")
-        ax.set_ylabel("")
+    dt_melt = dt.melt()
+    ax = sns.boxplot(data=dt_melt, x="variable", y="value", ax=ax, **kwargs)
+    ax.set_xlabel("")
+    ax.set_ylabel("")
 
     if show_median:
         # From:
@@ -1082,7 +1079,7 @@ def plot_table(table: pd.DataFrame,  # noqa: C901
 
     # convert index to a normal column to gain width control
     if show_index:
-        table.reset_index(inplace=True)
+        table = table.reset_index()
 
     # font properties
     # fontsize (height of the characters) is defined as 1/72 inch
@@ -1183,7 +1180,8 @@ def plot_heatmap(data_frame: pd.DataFrame,
                  y_label: Optional[str] = None,
                  figsize: tuple[int, int] = (10, 10),
                  rotation_x: int = 45,
-                 rotation_y: int = 0
+                 rotation_y: int = 0,
+                 save: Optional[str] = None
                  ) -> plt.Axes:
     """
     Plot a heatmap from the given data frame.
@@ -1223,6 +1221,8 @@ def plot_heatmap(data_frame: pd.DataFrame,
         Rotation of x-axis tick labels.
     rotation_y : int, default=0
         Rotation of y-axis tick labels.
+    save : str, default=None
+        Filename to save the figure.
 
     Returns
     -------
@@ -1257,5 +1257,7 @@ def plot_heatmap(data_frame: pd.DataFrame,
         ax.set_xlabel(x_label)
     if y_label is not None:
         ax.set_ylabel(y_label)
+
+    _save_figure(save)
 
     return ax

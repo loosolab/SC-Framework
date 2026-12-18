@@ -393,7 +393,7 @@ def calculate_interaction_table(adata: sc.AnnData,  # noqa: C901
     interactions["interaction_score"] = interactions["receptor_score"] + interactions["ligand_score"]
 
     # clean up columns
-    interactions.drop(columns=["receptor_scale_factor", "ligand_scale_factor"], inplace=True)
+    interactions = interactions.drop(columns=["receptor_scale_factor", "ligand_scale_factor"])
 
     # no interactions found error
     if not len(interactions):
@@ -727,7 +727,7 @@ def cyclone(  # noqa: C901
 
     # sort data by interaction score for top gene selection
     if show_genes:
-        filtered.sort_values(by="interaction_score", ascending=False, inplace=True)
+        filtered = filtered.sort_values(by="interaction_score", ascending=False)
 
     # ------------------- getting important values ----------------------------
 
@@ -737,7 +737,7 @@ def cyclone(  # noqa: C901
         columns=["count"]
     )
 
-    interactions_directed.reset_index(inplace=True)
+    interactions_directed = interactions_directed.reset_index()
 
     # Adds the number of interactions for each pair of receptor and ligand
     # if they should be displayed non directional.
@@ -774,13 +774,11 @@ def cyclone(  # noqa: C901
     receptor_cluster_to_size = receptor_cluster_to_size.drop_duplicates()
     ligand_cluster_to_size = ligand_cluster_to_size.drop_duplicates()
 
-    receptor_cluster_to_size.rename(
-        columns={"receptor_cluster": "cluster", "receptor_cluster_size": "cluster_size"},
-        inplace=True
+    receptor_cluster_to_size = receptor_cluster_to_size.rename(
+        columns={"receptor_cluster": "cluster", "receptor_cluster_size": "cluster_size"}
     )
-    ligand_cluster_to_size.rename(
-        columns={"ligand_cluster": "cluster", "ligand_cluster_size": "cluster_size"},
-        inplace=True
+    ligand_cluster_to_size = ligand_cluster_to_size.rename(
+        columns={"ligand_cluster": "cluster", "ligand_cluster_size": "cluster_size"}
     )
 
     # create a table of cluster sizes
@@ -788,7 +786,7 @@ def cyclone(  # noqa: C901
 
     cluster_to_size = pd.concat(cluster_to_size)
 
-    cluster_to_size.drop_duplicates(inplace=True)
+    cluster_to_size = cluster_to_size.drop_duplicates()
 
     # get a list of the available clusters
     avail_clusters = sorted(list(set(filtered["receptor_cluster"].unique()).union(set(filtered["ligand_cluster"].unique()))))
@@ -1257,7 +1255,7 @@ def connectionPlot(adata: sc.AnnData,  # noqa: C901
 
     # filter interactions
     if filter:
-        data.query(filter, inplace=True)
+        data = data.query(filter)
 
     if xlabel_order:
         # create a custom sort function

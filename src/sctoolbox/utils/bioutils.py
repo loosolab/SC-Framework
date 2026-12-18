@@ -223,7 +223,6 @@ def get_organism(ensembl_id: str,
     return species
 
 
-# TODO: add unit test
 @beartype
 def gene_id_to_name(ids: list[str], species: str) -> pd.DataFrame:
     """
@@ -268,7 +267,7 @@ def gene_id_to_name(ids: list[str], species: str) -> pd.DataFrame:
     return id_name_mapping
 
 
-# TODO: add unit test, currently no usage
+# currently no usage
 @deco.log_anndata
 @beartype
 def convert_id(adata: sc.AnnData,
@@ -345,8 +344,8 @@ def convert_id(adata: sc.AnnData,
         right_index=True,
         how="left"
     )
-    new_var["Gene name"].fillna('', inplace=True)
-    new_var.rename(columns={"Gene name": name_col}, inplace=True)
+    new_var["Gene name"] = new_var["Gene name"].fillna('')
+    new_var = new_var.rename(columns={"Gene name": name_col})
 
     adata.var = new_var
 
@@ -416,6 +415,8 @@ def unify_genes_column(adata: sc.AnnData,
     # get id <-> name table
     id_name_table = gene_id_to_name(ids=ensids, species=species)
 
+    adata.var[unified_column] = adata.var[column]
+
     count = 0
     for index, row in adata.var.iterrows():
         if row[column] in id_name_table['Gene stable ID'].values:
@@ -423,8 +424,6 @@ def unify_genes_column(adata: sc.AnnData,
 
             # replace gene id with name
             adata.var.at[index, unified_column] = id_name_table.at[id_name_table.index[id_name_table["Gene stable ID"] == row[column]][0], "Gene name"]
-        else:
-            adata.var.at[index, unified_column] = adata.var.at[index, column]
     print(f'{count} ensembl gene ids have been replaced with gene names')
 
     if not inplace:
@@ -682,7 +681,7 @@ def peaks_to_bins(adata: sc.AnnData,
     var[id_col] = np.arange(adata.var.shape[0])
 
     # format chromosome, start, end columns for binning
-    var.rename(columns={k: v for v, k in var_map.items()}, inplace=True)
+    var = var.rename(columns={k: v for v, k in var_map.items()})
 
     missing_names = [n for n in ["Chromosome", "Start", "End"] if n not in var.columns]
     if missing_names:
@@ -692,7 +691,7 @@ def peaks_to_bins(adata: sc.AnnData,
     # prepare chromosome sizes
     if isinstance(chromsizes, str):
         chrom_lengths = pd.read_csv(chromsizes, **chrom_kwargs)
-        chrom_lengths.set_index(chrom_lengths.columns[0], inplace=True)
+        chrom_lengths = chrom_lengths.set_index(chrom_lengths.columns[0])
     else:
         chrom_lengths = pd.DataFrame.from_dict(chromsizes, orient="index")
 

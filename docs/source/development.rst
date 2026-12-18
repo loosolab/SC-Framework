@@ -3,7 +3,7 @@ Development
 
 This section is intended for developers. It contains information about the recommended development setup, design choices and contribution requirements.
 
-**The development takes place on** `GitLab <https://gitlab.gwdg.de/loosolab/software/sc_framework>`_ **!**
+**The development takes place on** `GitLab <https://gitlab.gwdg.de/loosolab/software/sc_framework>`_ **!** Development and CI run on GitLab; `GitHub <https://github.com/loosolab/SC-Framework>`_ is the public mirror and the place for external issues and contributions (`GitHub issues <https://github.com/loosolab/SC-Framework/issues>`_).
 
 **Want to implement something new?** Always check existing functions. The SC-Frameworks package (sctoolbox) contains a lot of functions maybe you are lucky and someone already implemented your desired functionality.
 
@@ -97,7 +97,7 @@ To confirm an environment carries everything the workflow needs, run ``scripts/c
   python scripts/check_dev_env.py                  # full dev environment
   python scripts/check_dev_env.py --scope package  # just the package test/lint/spellcheck tooling
 
-A zero exit status means the environment is complete; otherwise the report lists the gaps and the command to install them.
+It also checks that the files and directories the workflow edits (``CHANGES.md``, ``_version.py``, ``.claude/`` and the scope's source folders) are writable for the current user, which matters on a shared checkout owned by another user; if not, it prints a session-only ``chmod``/``umask`` fix. A zero exit status means the environment is complete; otherwise the report lists the gaps and the command to fix them.
 
 Git
 ---
@@ -535,6 +535,32 @@ Add this decorator to a function that receives an AnnData object. Not every func
 .. note::
   The order of decorators is important! ``@beartype`` should always be directly above the function.
 
+Logging
+~~~~~~~
+
+The `sctoolbox` has its own logger, provided by :class:`sctoolbox.settings <sctoolbox.SctoolboxConfig>`. Use it for every message to the user instead of ``print()`` or a logger of your own (``logging.getLogger``). This way all messages share one format, follow the verbosity chosen by the user and end up in the log file. Get the logger once at the top of the submodule:
+
+.. code-block:: python
+
+  from sctoolbox._settings import settings
+  logger = settings.logger
+
+  def my_new_function(adata):
+      logger.info("Computing the neighbor graph...")
+      ...
+
+Choose the level by how important the message is:
+
+- ``logger.debug`` for details that help with debugging, e.g. intermediate values or parameters passed to other tools.
+- ``logger.info`` for progress and results, e.g. which step is running or how many cells were removed.
+- ``logger.warning`` for something the user should notice, while the function can still continue, e.g. a fallback to a default value. Use ``logger.warning``, not the deprecated ``logger.warn``.
+- ``logger.error`` for errors the function reports, but does not stop for. An error that should stop the function is raised as an exception instead.
+
+Users control the output through the settings, so functions should not change them:
+
+- ``settings.verbosity`` sets which messages are shown: ``0`` errors only, ``1`` (default) info and above, ``2`` everything including debug messages with time stamp and function name.
+- ``settings.log_file`` additionally writes the messages to a file. The file ignores ``settings.verbosity`` and always receives every message, debug included, with time stamp and function name. ``settings.overwrite_log`` decides whether an existing file is overwritten or appended to. :meth:`settings.close_logfile() <sctoolbox.SctoolboxConfig.close_logfile>` closes the file (see `Final cells`_).
+
 Doc-string
 ~~~~~~~~~~
 
@@ -669,3 +695,32 @@ The changelog is in `markdown-format <https://en.wikipedia.org/wiki/Markdown>`_.
 - If possible, **add an issue number** to the end of the entry.
 - The ``Changes to notebooks`` section can be skipped if there are no changes to the notebooks.
 - Keep it short and link information e.g. an issue for details.
+
+CI/CD
+-----
+
+Nightly builds
+~~~~~~~~~~~~~~
+
+A scheduled pipeline tests the latest release every night to catch breakage caused by changes in the dependencies. It runs on the git tag ``nightly``, which always points to the latest release.
+
+The nightly jobs live in ``.gitlab/ci/nightly.yml``, which ``.gitlab-ci.yml`` includes only for scheduled pipelines. Each job is an ``extends:`` variant of the regular job, so changes to the regular job carry over to its nightly variant. The exceptions are the scripts of the image and package builds, which are nightly-specific: the PyPI size check in ``build-package-nightly`` is a copy of the one in ``build-package`` and must be kept in sync by hand.
+
+- **What runs:** the Docker image is rebuilt and pushed as ``:nightly``, followed by the import and coverage tests, the RNA and ATAC notebooks, the documentation build and the package build (including the PyPI size check).
+- **What never runs:** uploads, releases, PyPI and pages. No image tag other than ``:nightly`` is pushed.
+
+After each release on ``main``, the ``move-nightly-tag`` job moves the ``nightly`` tag to the released commit. Pushing the tag does not start a pipeline.
+
+**One-time setup**
+
+- Create a `pipeline schedule <https://docs.gitlab.com/ci/pipelines/schedules/>`__ that targets the tag ``nightly`` (e.g. daily at 02:00).
+- ``API_TOKEN`` needs the ``api`` scope and the Maintainer role, so ``move-nightly-tag`` can delete and create the tag.
+- Before the first release that contains the nightly CI config, the tag can be created by hand on a commit that already contains it. Otherwise the first release creates it.
+
+After the first release with this change, check that the schedule is still active.
+
+**Manual trigger:** use "Run schedule now" on the schedule. "Run pipeline" on ``nightly`` is intentionally ignored, because ``workflow:rules`` drops all non-schedule pipelines on that tag.
+
+**Recovery:** if ``move-nightly-tag`` fails and ``nightly`` is missing, recreate it from the latest ``v*`` tag via Code → Tags → New tag. If two release pipelines on ``main`` ever run at the same time, verify under Code → Tags that ``nightly`` points at the latest release.
+
+The ``nightly`` badge in the README and on the documentation start page shows the status of the latest nightly pipeline.

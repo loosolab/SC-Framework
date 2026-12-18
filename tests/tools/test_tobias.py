@@ -12,7 +12,8 @@ def test_write_TOBIAS_config(tmp_path):
 
     yml_path = str(tmp_path / "tobias.yml")
     tobias.write_TOBIAS_config(yml_path, bams=["bam1.bam", "bam2.bam"])
-    yml = yaml.full_load(open(yml_path))
+    with open(yml_path) as f:
+        yml = yaml.full_load(f)
 
     assert yml["data"]["1"] == "bam1.bam"
 

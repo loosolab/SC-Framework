@@ -1,5 +1,6 @@
 """Test tables functions."""
 
+import pytest
 import numpy as np
 import pandas as pd
 import sctoolbox.utils.tables as tables
@@ -23,3 +24,13 @@ def test_fill_na(na_dataframe):
     tables.fill_na(na_dataframe)
     assert not na_dataframe.isna().any().any()
     assert list(na_dataframe.iloc[3, :]) == [0.0, 0.0, '-', False, '', '']
+
+
+def test_fill_na_keeps_replace(na_dataframe):
+    """Test that missing replace keys are filled without modifying the given dict."""
+    replace = {"str": "NA"}
+    with pytest.warns(UserWarning, match="Value for replace key"):
+        tables.fill_na(na_dataframe, replace=replace)
+
+    assert replace == {"str": "NA"}
+    assert not na_dataframe.isna().any().any()

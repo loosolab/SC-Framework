@@ -138,14 +138,14 @@ def get_parameter_table(adata: sc.AnnData) -> pd.DataFrame:
     function_tables = []
     for function in adata.uns["sctoolbox"]["log"].keys():
         table = pd.DataFrame.from_dict(adata.uns["sctoolbox"]["log"][function], orient='index')
-        table.sort_values("timestamp", inplace=True)
+        table = table.sort_values("timestamp")
         table.insert(len(table.columns), "func_count", table.index)
         function_tables.append(table)
 
     # Concatenate all tables and sort by timestamp
     complete_table = pd.concat(function_tables)
-    complete_table.sort_values("timestamp", inplace=True)
-    complete_table.reset_index(drop=True, inplace=True)
+    complete_table = complete_table.sort_values("timestamp")
+    complete_table = complete_table.reset_index(drop=True)
 
     # reorder columns
     first_cols = ["func", "args", "kwargs"]

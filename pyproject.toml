@@ -11,14 +11,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "SC-Framework"
 dynamic = ["version"]
-description = 'Custom modules for single cell analysis'
-requires-python = ">=3.9,<3.13"  # >=3.9: dict type hints we use require 3.9; <3.13: pygenometracks needs matplotlib<3.9 (no cp313 wheels) — removable once https://github.com/deeptools/pyGenomeTracks/issues/494 ships
+description = 'SC-Framework is a FAIR-oriented, semi-interactive Python environment for reproducible single-cell analysis. It combines reusable analysis functions with structured Jupyter notebook workflows for single-cell RNA and ATAC data in general (e.g. scRNA-seq and scATAC-seq) as well as multi-omics data, supporting transparent, configurable and scalable analyses from data preparation to downstream interpretation.'
+requires-python = ">=3.10,<3.13"  # >=3.10: scipy>=1.15 has no 3.9 wheels; <3.13: pygenometracks needs matplotlib<3.9 (no cp313 wheels) — removable once https://github.com/deeptools/pyGenomeTracks/issues/494 ships
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
     { name = "Hendrik Schultheis" },
     { name = "Jan Detleffsen" },
-    { name = "René Wiegandt" },
+    { name = "René Goldstein" },
     { name = "Mette Bentsen" },
     { name = "Yousef Alayoubi" },
     { name = "Guilherme Valente" },
@@ -26,6 +26,8 @@ authors = [
     { name = "Brenton Joey Bruns" },
     { name = "Dlnija Mirza" },
     { name = "Angeline Usanayo" },
+    { name = "Boshra Taiebi" },
+    { name = "Kristina Müller" },
     { name = "Jasmin Walter" },
     { name = "Philipp Goymann" },
     { name = "Moritz Hobein" },
@@ -40,7 +42,6 @@ maintainers = [
 readme = "README.md"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12"
@@ -74,6 +75,11 @@ keywords = [
     "Scanpy",
     "AnnData",
     "visualization",
+    "snATAC-seq",
+    "multi-omics",
+    "FAIR",
+    "Python",
+    "reproducibility",
 ]
 dependencies = [
         'pysam',
@@ -86,7 +92,7 @@ dependencies = [
         'kneed',
         'qnorm',
         'plotly',
-        'scipy>=1.14',
+        'scipy>=1.15',  # mmread(spmatrix=False)
         'statsmodels>=0.14.5',
         'tqdm>=4.68.4',  # 4.68.4 adds the pandas-3 fallback for the removed pandas.core.common.is_builtin_func (tqdm.pandas())
         'pandas>1.5.3',  # https://gitlab.gwdg.de/loosolab/software/sc_framework/-/issues/200
@@ -97,7 +103,6 @@ dependencies = [
         'ipympl>=0.8.2',  # to speed up installation 
         'apybiomart',
         'requests>=2.32.5',  # to speed up installation
-        'python-gitlab',
         'psutil',
         'deprecation',
         'pyyaml',
@@ -133,7 +138,8 @@ batch_correction = [
     'bbknn',
     'harmonypy<=0.0.10',  # latest scanpy version is incompatible with newest harmonypy version: https://github.com/scverse/scanpy/issues/3940
     'scanorama',
-    'scvi-tools'
+    'scvi-tools',
+    'torch<2.16'  # is a scvi-tools dependency; pyro-ppl 1.9.2 (via scvi-tools) fails on import with torch 2.16 (torch.jit.script missing)
 ]
 receptor_ligand = [
     'pycirclize>=1.10.1',
@@ -152,7 +158,10 @@ deseq2 = [
     'pydeseq2>=0.5.4'  # https://github.com/scverse/PyDESeq2/pull/436
 ]
 annotation = [
-    'markerRepo>=0.1.5'
+    'markerRepo>=0.1.5',
+    'celltypist',
+    'scvi-tools[hub]',
+    'torch<2.16'  # see batch_correction
 ]
 proportion = [
     'scanpro>=0.5.0'  # scanpro < 0.3.1 needs statannotations which causes versioning issues
@@ -215,7 +224,8 @@ docs = [
     "nbsphinx",
     "nbsphinx_link>=1.4.1",  # support docutils>0.21 https://github.com/vidartf/nbsphinx-link/issues/25
     "myst-parser",
-    "sphinxcontrib-youtube"
+    "sphinxcontrib-youtube",
+    "sphinx-sitemap"
 ]
 dev = [
     # Everything needed for local development: all gate tooling plus dev-only extras.
@@ -260,24 +270,24 @@ addopts = """
 testpaths = [
     "./tests"
 ]
-# Curated allowlist for residual, unfixable third-party warning noise — upstream
-# deprecations plus numeric warnings the tiny test data provokes. Each
-# entry is scoped by warning category AND emitting module (narrowly targeted) so
-# sctoolbox-origin warnings stay visible and new ones surface. No broad catch-all
-# ignore and no global `error`. Grouped by source.
-# Periodically check if they are resolved.
+# Warning filters for the test suite:
+# - one `error` guard: tests must not call sctoolbox's own deprecated functions.
+# - curated `ignore` entries for residual, unfixable third-party warning noise —
+#   upstream deprecations plus numeric warnings the tiny test data provokes. Each
+#   is scoped by warning category AND emitting module (narrowly targeted) so
+#   sctoolbox-origin warnings stay visible and new ones surface. No broad
+#   catch-all ignore. Grouped by source; periodically check if they are resolved.
 filterwarnings = [
-    # muon: deprecated `__version__` access FutureWarning
-    "ignore::FutureWarning:muon._core.preproc",
+    # sctoolbox: fail any test that calls a function deprecated via the
+    # deprecation package (fail_if_not_removed tests reset filters themselves)
+    "error::deprecation.DeprecatedWarning",
     # scanpy: invalid value encountered in log2 RuntimeWarning when ranking genes
     # on the tiny test data
     "ignore::RuntimeWarning:scanpy.tools._rank_genes_groups",
     # seaborn: deprecated `vert: bool` parameter PendingDeprecationWarning
     "ignore::PendingDeprecationWarning:seaborn.categorical",
-    # mizani: deprecated numpy timedelta "generic" unit DeprecationWarning
-    "ignore::DeprecationWarning:mizani._datetime.utils",
     # stdlib multiprocessing: fork()-in-multithreaded-process DeprecationWarning
-    # raised by scanpy's parallel UMAP parameter search
+    # raised by fork-based process pools (e.g. UMAP parameter search, BAM splitting)
     "ignore::DeprecationWarning:multiprocessing.popen_fork",
 ]
 
@@ -350,6 +360,7 @@ skip = './src/sctoolbox/data,./atac_analysis/notebooks/test_data,./tests/data,.c
 
 # Comma-separated list of words to ignore (case-sensitive)
 #ignore-words-list = 'sur,nd,te,mytechnicalterm'  # codespell:ignore
+ignore-words-list = 'scarches'
 
 # Comma-separated list of words to ignore in URIs and emails (case-sensitive)
 uri-ignore-words-list = 'gost'

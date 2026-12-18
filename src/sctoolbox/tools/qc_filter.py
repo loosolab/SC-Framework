@@ -83,14 +83,14 @@ def calculate_qc_metrics(adata: sc.AnnData,
 
     # remove n_genes from metrics before recalculation
     to_remove = [col for col in adata.obs.columns if col in ["n_genes", "log1p_n_genes", "n_features", "log1p_n_features"]]
-    adata.obs.drop(columns=to_remove, inplace=True)
+    adata.obs = adata.obs.drop(columns=to_remove)
 
     # compute metrics
     sc.pp.calculate_qc_metrics(adata=adata, percent_top=percent_top, inplace=True, **kwargs)
 
     # Rename metrics
-    adata.obs.rename(columns={"n_genes_by_counts": "n_genes", "log1p_n_genes_by_counts": "log1p_n_genes",
-                              "n_features_by_counts": "n_features", "log1p_n_features_by_counts": "log1p_n_features"}, inplace=True)
+    adata.obs = adata.obs.rename(columns={"n_genes_by_counts": "n_genes", "log1p_n_genes_by_counts": "log1p_n_genes",
+                                          "n_features_by_counts": "n_features", "log1p_n_features_by_counts": "log1p_n_features"})
 
     # return modified anndata
     if not inplace:
@@ -230,7 +230,7 @@ def predict_cell_cycle(adata: sc.AnnData,  # noqa: C901
 
     # replace the index with gene symbols if necessary
     if gene_column:
-        sdata.var.set_index(gene_column, inplace=True)
+        sdata.var = sdata.var.set_index(gene_column)
         sdata.var.index = sdata.var.index.astype("string")
         sdata.var_names_make_unique()
 
@@ -339,8 +339,9 @@ def estimate_doublets(adata: sc.AnnData,  # noqa: C901
                 results = [job.get() for job in jobs]
         else:
             results = []
-            for i, sub in enumerate([adata[adata.obs[groupby] == group] for group in all_groups]):
+            for i, group in enumerate(all_groups):
                 logger.info("Scrublet per group: {}/{}".format(i + 1, len(all_groups)))
+                sub = adata[adata.obs[groupby] == group].copy()  # scrublet writes to .obs; a view would warn
                 res = _run_scrublet(sub, use_native=use_native, threshold=threshold, verbose=False, **kwargs)
                 results.append(res)
 
@@ -362,13 +363,9 @@ def estimate_doublets(adata: sc.AnnData,  # noqa: C901
         obs_table, uns_dict = _run_scrublet(adata, threshold=threshold, **kwargs)
 
     # Save scores to object
-    # ignore ImplicitModificationWarning
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", anndata.ImplicitModificationWarning)
-
-        adata.obs["doublet_score"] = obs_table["doublet_score"]
-        adata.obs["predicted_doublet"] = obs_table["predicted_doublet"]
-        adata.uns["scrublet"] = uns_dict
+    adata.obs["doublet_score"] = obs_table["doublet_score"]
+    adata.obs["predicted_doublet"] = obs_table["predicted_doublet"]
+    adata.uns["scrublet"] = uns_dict
 
     if fill_na:
         adata.obs[["doublet_score", "predicted_doublet"]] = (
@@ -400,7 +397,7 @@ def _run_scrublet(adata: sc.AnnData,
                   threshold: Optional[float] = None,
                   **kwargs: Any) -> Tuple[pd.DataFrame, dict[str, Union[np.ndarray, float, dict[str, float]]]]:
     """
-    Thread-safe wrapper for running scrublet, which also takes care of catching any warnings.
+    Thread-safe wrapper for running scrublet.
 
     Parameters
     ----------
@@ -419,27 +416,23 @@ def _run_scrublet(adata: sc.AnnData,
         Tuple containing .obs and .uns["scrublet"] of the adata object after scrublet.
     """
 
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=UserWarning, message="Received a view of an AnnData*")
-        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, message="Trying to modify attribute `.obs`*")  # because adata is a view
+    if use_native:
+        # Run scrublet with native implementation
+        X = adata.X
+        scrub = scr.Scrublet(X)
+        doublet_scores, predicted_doublets = scrub.scrub_doublets()
 
-        if use_native:
-            # Run scrublet with native implementation
-            X = adata.X
-            scrub = scr.Scrublet(X)
-            doublet_scores, predicted_doublets = scrub.scrub_doublets()
+        # Apply manual threshold
+        if threshold:
+            predicted_doublets = scrub.call_doublets(threshold=threshold)
 
-            # Apply manual threshold
-            if threshold:
-                predicted_doublets = scrub.call_doublets(threshold=threshold)
+        adata.obs["doublet_score"] = doublet_scores
+        adata.obs["predicted_doublet"] = predicted_doublets
 
-            adata.obs["doublet_score"] = doublet_scores
-            adata.obs["predicted_doublet"] = predicted_doublets
+        adata.uns['scrublet'] = {"doublet_scores_sim": scrub.doublet_scores_sim_}
 
-            adata.uns['scrublet'] = {"doublet_scores_sim": scrub.doublet_scores_sim_}
-
-        else:
-            sc.pp.scrublet(adata, copy=False, threshold=threshold, **kwargs)
+    else:
+        sc.pp.scrublet(adata, copy=False, threshold=threshold, **kwargs)
 
     return (adata.obs, adata.uns["scrublet"])
 
@@ -528,10 +521,6 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
         Name of the output file used for report creation. Will be silently skipped if ``sctoolbox.settings.report_dir`` is None.
     **kwargs : Any
         Additional arguments are passed to `scanpy.pl.violin <https://scanpy.readthedocs.io/en/1.10.x/generated/scanpy.pl.violin.html>`_.
-
-    Notes
-    -----
-    ``adata.X`` will be converted to ``numpy.ndarray`` if it is of type ``numpy.matrix``.
     """
 
     # Normalize data before estimating expression
@@ -549,10 +538,6 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
     if len(gene_index) == 0:
         logger.info("Selected gene is not present in the data. Prediction is skipped.")
         return
-
-    # If adata.X is of type matrix convert to ndarray
-    if isinstance(adata_copy.X, np.matrix):
-        adata_copy.X = adata_copy.X.getA()
 
     # Try to flatten for adata.X np.ndarray. If not flatten for scipy sparse matrix
     try:
@@ -576,7 +561,7 @@ def predict_sex(adata: sc.AnnData,  # noqa: C901
     df = pd.DataFrame().from_dict(assignment, orient="index")
     df.columns = ["predicted_sex"]
     if "predicted_sex" in adata.obs.columns:
-        adata.obs.drop(columns=["predicted_sex"], inplace=True)
+        adata.obs = adata.obs.drop(columns=["predicted_sex"])
     adata.obs = adata.obs.merge(df, left_on=groupby, right_index=True, how="left")
 
     # Plot overview if chosen
@@ -896,10 +881,10 @@ def thresholds_as_table(threshold_dict: dict[str, dict[Union[int, float, str], U
 
         # Remove group column if no thresholds had groups
         if df["Group"].isnull().sum() == df.shape[0]:
-            df.drop(columns="Group", inplace=True)
+            df = df.drop(columns="Group")
 
         # Remove duplicate rows
-        df.drop_duplicates(inplace=True)
+        df = df.drop_duplicates()
 
     # report
     if settings.report_dir and report:
@@ -1629,10 +1614,6 @@ def denoise_data(adata: sc.AnnData,
     elif overwrite and previous_filter:
         logger.warning("Applying denoising on top of previous denoising.")
 
-    import warnings
-    warnings.filterwarnings("ignore", category=FutureWarning)
-    warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning)
-
     FEATURES = {
         'Gene Expression': 'mRNA',
         'Peaks': 'ATAC',
@@ -1657,14 +1638,18 @@ def denoise_data(adata: sc.AnnData,
 
     logger.info('Setting up adata...')
     start_time = time.time()
-    scar.setup_anndata(
-        adata=adata,
-        raw_adata=adata_raw,
-        prob=prob,
-        kneeplot=True,
-        feature_type=feature_type,
-        verbose=verbose
-    )
+    with warnings.catch_warnings():
+        # scar-internal: modifies its own raw_adata subset view and passes seaborn's deprecated `ci`
+        warnings.filterwarnings("ignore", category=anndata.ImplicitModificationWarning, module=r"scar\.")
+        warnings.filterwarnings("ignore", category=FutureWarning, module=r"scar\.")
+        scar.setup_anndata(
+            adata=adata,
+            raw_adata=adata_raw,
+            prob=prob,
+            kneeplot=True,
+            feature_type=feature_type,
+            verbose=verbose
+        )
 
     _save_figure(save)
 

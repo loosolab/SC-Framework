@@ -8,10 +8,10 @@ from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 import scanpy as sc
+import anndata
 from gseapy import enrichment_map
 import networkx as nx
 import numpy as np
-import warnings
 
 from beartype import beartype
 from beartype.typing import Optional, Any, Literal, Tuple
@@ -134,7 +134,7 @@ def term_dotplot(adata: sc.AnnData,
     # make duplicate indexes unique by adding a suffix
     if len(bulks.index.unique()) < len(bulks):
         logger.warning("Found duplicated genes, adding suffixes to compensate. This may happen when e.g. multiple ATAC peaks are annotated to the same gene.")
-        bulks.index = sc.anndata.utils.make_index_unique(bulks.index.astype(str), join="_")
+        bulks.index = anndata.utils.make_index_unique(bulks.index.astype(str), join="_")
 
     if groups:
         bulks = bulks.loc[:, groups]
@@ -243,15 +243,11 @@ def gsea_network(adata: sc.AnnData,
     check_columns(term_table, columns=[score_col, clust_col, sig_col])
 
     logger.info("Calculate enrichment map...")
-    with warnings.catch_warnings():
-        # hide future warnings until gseapy fixes them
-        warnings.filterwarnings(action='ignore', message=".*Series.replace.*|.*chained assignment.*")
-
-        # Get cluster with enrichted pathways after filtering
-        nodes, _ = enrichment_map(term_table, column=sig_col, cutoff=cutoff)
-        min_NES, max_NES = min(list(nodes[score_col])), max(list(nodes[score_col]))
-        node_count = nodes.Cluster.value_counts()
-        valid_cluster = list(node_count[node_count > 1].index)
+    # Get cluster with enrichted pathways after filtering
+    nodes, _ = enrichment_map(term_table, column=sig_col, cutoff=cutoff)
+    min_NES, max_NES = min(list(nodes[score_col])), max(list(nodes[score_col]))
+    node_count = nodes.Cluster.value_counts()
+    valid_cluster = list(node_count[node_count > 1].index)
 
     if len(valid_cluster) == 0:
         msg = "No cluster with enrichted pathways found."
@@ -275,12 +271,8 @@ def gsea_network(adata: sc.AnnData,
         # Create cluster subset
         tmp = term_table[term_table[clust_col] == cluster]
 
-        with warnings.catch_warnings():
-            # hide future warnings until gseapy fixes them
-            warnings.filterwarnings(action='ignore', message=".*Series.replace.*|.*chained assignment.*")
-
-            # Calculate enrichment map
-            nodes, edges = enrichment_map(tmp, column=sig_col, cutoff=cutoff)
+        # Calculate enrichment map
+        nodes, edges = enrichment_map(tmp, column=sig_col, cutoff=cutoff)
 
         # build graph
         G = nx.from_pandas_edgelist(edges,
@@ -296,7 +288,7 @@ def gsea_network(adata: sc.AnnData,
                 G.add_node(j)
                 # Move node without any edges to end of Dataframe to correct order
                 nodes.loc[len(nodes)] = nodes.iloc[j, :]
-                nodes.drop(j, inplace=True)
+                nodes = nodes.drop(j)
                 nodes.index = range(len(nodes))
 
         # init node coordinates
@@ -459,7 +451,7 @@ def cluster_dotplot(adata: sc.AnnData,
         # Get top X and bottom X pathways in enrichment table
         tmp = pd.concat([tmp.nlargest(top_up, score_col), tmp.nsmallest(top_down, score_col)])
         # Sort based on score_col
-        tmp.sort_values(score_col, inplace=True, ascending=False)
+        tmp = tmp.sort_values(score_col, ascending=False)
         # Check if table not empty after filtering, otherwise continue with next cluster
         if tmp.empty:
             logger.info(f"No enrichted pathways of cluster {c} found with cutoff set to {cutoff}")

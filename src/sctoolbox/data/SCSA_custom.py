@@ -202,7 +202,7 @@ class Annotator(object):
         cell_deg_matrix = np.matrix(np.array(cell_deg_matrix))
 
         out = DataFrame({"Z-score": cell_deg_matrix.A1}, index=cellnames)
-        out.sort_values(['Z-score'], inplace=True, ascending=False)
+        out = out.sort_values(['Z-score'], ascending=False)
 
         if abs_tag:
             out['Z-score'] = abs(out['Z-score'])
@@ -242,8 +242,8 @@ class Annotator(object):
         newfc['c1'] = names
         newfc[gcol] = newfc['c1'].apply(lambda x: x[1])
         newfc[ccol] = newfc['c1'].apply(lambda x: x[0])
-        newfc.drop(['c1'], inplace=True, axis=1)
-        newfc.reset_index(drop=True, inplace=True)
+        newfc = newfc.drop(['c1'], axis=1)
+        newfc = newfc.reset_index(drop=True)
 
         newfc['c'] = log2(newfc['c'] + 0.05)  # * np.min(newfc['c'])
         fc = newfc

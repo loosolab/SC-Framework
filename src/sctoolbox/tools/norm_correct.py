@@ -413,9 +413,12 @@ def batch_correction(adata: sc.AnnData,  # noqa: C901
     **kwargs : Any
         Additional arguments will be forwarded to the method function.
         The following parameters are set unless specified to avoid potential issues with the annoy package and processor architecture:
+
         - bbknn: `computation="cKDTree"`
         - scanorama: `approx=False`
+
         See here for further information https://github.com/Teichlab/bbknn/issues/60, https://github.com/brianhie/scanorama?tab=readme-ov-file#troubleshooting
+
         - scvi:
             This needs a nested dict to address the three required scvi functions (scvi.model.SCVI.setup_anndata, scvi.model.SCVI, scvi.model.SCVI.train). Use the following format.
             {"setup_anndata": {layer: "raw"}, "SCVI": {"n_layers": 2, "n_latent": 30, "gene_likelihood": "nb", "train": {}}}
@@ -532,7 +535,7 @@ def batch_correction(adata: sc.AnnData,  # noqa: C901
         # scanorama expect the batch key in a sorted format
         # therefore anndata.obs should be sorted based on batch column before this method.
         original_order = adata.obs.index
-        adata = adata[adata.obs[batch_key].argsort()]  # sort the whole adata to make sure obs is the same order as matrix
+        adata = adata[adata.obs[batch_key].argsort()].copy()  # sort the whole adata to make sure obs is the same order as matrix
 
         # to avoid annoy issues
         if "approx" not in kwargs:
@@ -547,7 +550,7 @@ def batch_correction(adata: sc.AnnData,  # noqa: C901
         dim_red.dim_red(anndata=adata, inplace=True, method=None, subset=None, **{k: v for k, v in dim_red_kwargs.items() if k != "subset"})
 
         # sort the adata back to the original order
-        adata = adata[original_order]
+        adata = adata[original_order].copy()
 
     elif method == "combat":
         is_sparse = sparse.issparse(adata.X)
@@ -725,7 +728,7 @@ def wrap_batch_evaluation(adatas: dict[str, sc.AnnData],  # noqa: C901
     adatas : dict[str, sc.AnnData]
         Dict containing an anndata object for each batch correction method as values. Keys are the name of the respective method.
         E.g.: {"bbknn": anndata}
-    batch_key : str |list[str]
+    batch_key : str | list[str]
         The column(s) in adata.obs containing batch information.
     obsm_keys : str | list[str], default ['X_pca', 'X_umap']
         Key(s) to coordinates on which the score is calculated.
@@ -746,7 +749,7 @@ def wrap_batch_evaluation(adatas: dict[str, sc.AnnData],  # noqa: C901
         threads = settings.get_threads()
 
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 

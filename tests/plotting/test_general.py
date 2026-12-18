@@ -8,6 +8,7 @@ import scanpy as sc
 import sctoolbox.plotting.general as pl
 
 from beartype.roar import BeartypeCallHintParamViolation
+from sctoolbox import settings
 
 
 # ------------------------------ TESTS --------------------------------- #
@@ -143,3 +144,14 @@ def test_plot_table(df, ax, crop):
     ax = pl.plot_table(table=df, crop=crop)
 
     assert isinstance(ax, plt.Axes)
+
+
+def test_plot_heatmap_save(df, tmp_path, monkeypatch):
+    """Test plot_heatmap writes the figure to save."""
+    monkeypatch.setattr(settings, "figure_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "figure_prefix", "")
+
+    ax = pl.plot_heatmap(df, save="heatmap.pdf")
+
+    assert isinstance(ax, plt.Axes)
+    assert (tmp_path / "heatmap.pdf").exists()

@@ -8,7 +8,7 @@ Python package (`sctoolbox`) for single-cell analysis workflows covering scRNA-s
 
 ## Stack
 
-- **Language:** Python >=3.9, <3.13
+- **Language:** Python >=3.10, <3.13
 - **Core deps:** AnnData, Scanpy (+ leiden community detection)
 - **Optional dep groups:** declared in `pyproject.toml` under `[project.optional-dependencies]` (the authoritative list — read it rather than relying on a copy here)
 - **Test framework:** pytest + pytest-cov + pytest-html (target coverage >90%)
@@ -57,6 +57,19 @@ ruff check          # lint + docstring checks (the binding test command always s
 pytest              # unit tests with coverage (target > 90%)
 make -C docs html   # full Sphinx build — the authoritative check for renderable examples
 ```
+
+**Shared-checkout permissions.** Where the checkout lives on a share and Claude runs as a different OS user than the developer (e.g. `claude-user` vs. the developer's uid), files the developer creates with the default `umask 022` are read-only for Claude, which blocks edits, `scripts/add_change.py` (`CHANGES.md`, `_version.py`) and the docs build (`build_api.py` rewrites `docs/source/API/*.rst`). Without admin rights and without changing the shell profile, the developer fixes it from the repo root and keeps it fixed for the working session only:
+
+```bash
+find . -exec chmod a+rwX {} +   # make existing files and directories writable for both users, .git included
+umask 000                       # current terminal only — gone when it closes; git checkouts/pulls/new branches in it create writable files
+```
+
+`.git` is included on purpose: in commit mode `claude`, a branch the developer created (`.git/refs/heads/<branch>`, `.git/logs/refs/heads/<branch>`) is otherwise read-only for Claude, and the commit fails after writing a loose object. `scripts/check_dev_env.py --git` checks this up front.
+
+For a single command instead of the whole terminal: `(umask 000; git pull)`. If files were created in another terminal, rerun the `find … chmod` line.
+
+Two traps when fixing single files instead: `o+w` does not help if Claude's group owns the file (the group bits apply first), and `Edit` writes through a temp file, so the **directory** must be writable too.
 
 ## Conventions
 
@@ -126,7 +139,7 @@ Mark deprecated functions with the `deprecation` package, targeting removal in 2
 
 - Outputs must be cleared before committing (`.gitconfig` in the repo handles this automatically when the sctoolbox env is active).
 - Location: RNA-specific → `rna_analysis/notebooks/`; ATAC-specific → `atac_analysis/notebooks/`; data-agnostic → `general_notebooks/`.
-- Naming: numeric prefix for ordered notebooks (`01_`, `02_`, ...); letter prefix for optional (`0A_`, `0B_`); `99-report.ipynb` always last.
+- Naming: numeric prefix for ordered notebooks (`01_`, `02_`, ...); letter prefix for optional (`0A_`, `0B_`); a letter prefix ending in a number chains optional notebooks that run in that order (`0A1_tobias` → `0A2_denis`); `99-report.ipynb` always last.
 - Input cells must be colored `PowderBlue` via `bgcolor()` in the hidden init cell.
 - Output files: numeric prefix, plots in PDF format.
 

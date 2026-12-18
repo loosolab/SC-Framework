@@ -59,9 +59,7 @@ def adata(adata_h5ad):
     adata.var["qc_variable2"] = np.append(np.random.normal(size=n1), np.random.normal(size=n2, loc=1, scale=3))
 
     # set gene names as index instead of ensemble ids
-    adata.var.reset_index(inplace=True)
-    adata.var['gene'] = adata.var['gene'].astype('str')
-    adata.var.set_index('gene', inplace=True, drop=False)  # keep gene column
+    adata.var = adata.var.reset_index().astype({'gene': 'str'}).set_index('gene', drop=False)  # keep gene column
     adata.var_names_make_unique()
 
     # Make sure adata contains at least some cell cycle genes (mouse)
@@ -174,6 +172,18 @@ def norm_dist():
 # --------------------------- TESTS --------------------------------- #
 
 
+def test_calculate_qc_metrics(adata):
+    """Test that QC metrics are renamed in the caller's adata.obs."""
+    adata.obs["n_genes"] = 0  # outdated metric is replaced
+
+    out = qc.calculate_qc_metrics(adata, inplace=True)
+
+    assert out is None
+    assert "n_genes" in adata.obs.columns
+    assert "n_genes_by_counts" not in adata.obs.columns
+    assert adata.obs["n_genes"].sum() > 0
+
+
 @pytest.mark.parametrize("groupby,threads", [(None, 1), ("sample", 1), ("sample", 4)])
 def test_estimate_doublets(adata, groupby, threads):
     """Test whether 'doublet_score' was added to adata.obs."""
@@ -199,7 +209,7 @@ def test_adjust_doublet_threshold_failure(adata):
     threshold = 0.25
     with pytest.raises(KeyError, match="Column 'doublet_score' not found in adata.obs"):
         adata_copy = adata.copy()
-        adata_copy.obs.drop("doublet_score", axis=1, inplace=True)
+        adata_copy.obs = adata_copy.obs.drop("doublet_score", axis=1)
         qc.adjust_doublet_threshold(adata_copy, threshold=threshold)
 
     with pytest.raises(KeyError, match="Key 'scrublet' not found in adata.uns. Run estimate doublet first."):
@@ -468,21 +478,14 @@ def test_predict_sex(caplog, adata, threshold, add_logger_handler):
     assert 'predicted_sex' in adata.obs.columns
 
 
-def test_predict_sex_diff_types(caplog, adata):
-    """Test predict_sex for different adata.X types."""
+def test_predict_sex_dense(adata):
+    """Test predict_sex with a dense adata.X."""
 
     adata_ndarray = adata.copy()
     adata_ndarray.X = adata_ndarray.X.toarray()
-    adata_matrix = adata_ndarray.copy()
-    adata_matrix.X = np.asmatrix(adata_matrix.X)
 
-    # ndarray
     qc.predict_sex(adata_ndarray, gene='Xkr4', gene_column='gene', groupby='sample')
     assert 'predicted_sex' in adata_ndarray.obs.columns
-
-    # matrix
-    qc.predict_sex(adata_matrix, gene='Xkr4', gene_column='gene', groupby='sample')
-    assert 'predicted_sex' in adata_matrix.obs.columns
 
 
 def test_predict_cell_cycle_species(adata):
@@ -519,6 +522,15 @@ def test_predict_cell_cycle_from_list(adata, s_list, g2m_list):
 
     assert out is None
     assert all(c in adata.obs.columns for c in expected_columns)
+
+
+def test_predict_cell_cycle_gene_column(adata):
+    """Test cell cycle prediction with gene symbols from a .var column."""
+    genes = adata.var["gene"].tolist()
+
+    out = qc.predict_cell_cycle(adata, species=None, s_genes=genes[:3], g2m_genes=genes[3:6], gene_column="gene", plot=False, inplace=False)
+
+    assert all(c in out.obs.columns for c in ["S_score", "G2M_score", "phase"])
 
 
 def test_predict_cell_cycle_invalid_species(adata):

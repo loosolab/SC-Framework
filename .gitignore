@@ -200,6 +200,7 @@ atac_analysis/logs/
 atac_analysis/tables/
 atac_analysis/report/
 atac_analysis/tobias/
+atac_analysis/denis/
 atac_analysis/repositories/
 
 # Agentic workflow artifacts (design.md / plan.md / review-*.md) — local only, not committed
@@ -207,3 +208,7 @@ atac_analysis/repositories/
 
 # Per-user Claude Code settings (e.g. prefix-env allow rules) — local only, never committed
 .claude/settings.local.json
+
+# BCU kit: scratch files and session logs of Claude sessions — local only, never committed
+/_scratch/
+/log/

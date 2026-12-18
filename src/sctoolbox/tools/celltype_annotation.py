@@ -1,5 +1,6 @@
 """Module for general celltype annotation."""
 import sys
+import numpy as np
 import pandas as pd
 import importlib_resources
 import copy
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import scanpy as sc
 from pathlib import Path
+from scipy.sparse import issparse
 
 from beartype import beartype
 from beartype.typing import Optional, Any, Literal
@@ -37,7 +39,7 @@ def add_cellxgene_annotation(adata: sc.AnnData, csv: str) -> None:
     """
 
     anno_table = pd.read_csv(csv, sep=",", comment='#')
-    anno_table.set_index("index", inplace=True)
+    anno_table = anno_table.set_index("index")
     anno_name = anno_table.columns[-1]
     adata.obs.loc[anno_table.index, anno_name] = anno_table[anno_name].astype('category')
 
@@ -94,7 +96,7 @@ def get_celltype_assignment(adata: sc.AnnData,
     # Get pseudobulk table
     table = utils.bioutils.pseudobulk_table(sub, clustering)
     table.index.name = "genes"
-    table.reset_index(inplace=True)
+    table = table.reset_index()
 
     table_long = table.melt(id_vars=["genes"], var_name=clustering)
     table_long.sort_values("value", ascending=False)
@@ -541,6 +543,564 @@ def run_scsa(adata: sc.AnnData,
         assigned_adata.obs[column_added] = assigned_adata.obs[groupby].map(dictMax)
         utils.adata.add_uns_info(assigned_adata, "SCSA", scsa_uns_dict)
         return assigned_adata
+
+
+#####################################################################
+#                    Reference-based annotation                     #
+#####################################################################
+
+@beartype
+def _celltypist_input(adata: sc.AnnData,
+                      layer: Optional[str] = None) -> sc.AnnData:
+    """
+    Build the log1p normalized (10,000 counts per cell) input object for CellTypist.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object containing raw counts or log1p normalized (10,000 counts per cell) values.
+    layer : Optional[str], default None
+        Name of the layer to use. If None, adata.X is used.
+
+    Returns
+    -------
+    sc.AnnData
+        A new adata object with only the log1p normalized matrix, the var_names and the obs_names.
+        The input adata is not modified.
+
+    Raises
+    ------
+    KeyError
+        If layer is not in adata.layers.
+    ValueError
+        If the matrix is neither integer counts nor log1p normalized to 10,000 counts per cell.
+    """
+
+    if layer is not None and layer not in adata.layers:
+        raise KeyError(f"Layer '{layer}' was not found in adata.layers.")
+    matrix = adata.X if layer is None else adata.layers[layer]
+
+    # check the format on a subset of cells
+    subset = matrix[:1000]
+    if issparse(subset):
+        is_counts = utils.checker.is_integer_array(subset.data)
+    else:
+        subset = np.asarray(subset)
+        is_counts = utils.checker.is_integer_array(subset)
+
+    celltypist_adata = sc.AnnData(X=matrix.astype(np.float32),  # astype copies, so adata stays untouched
+                                  obs=pd.DataFrame(index=adata.obs_names),
+                                  var=pd.DataFrame(index=adata.var_names))
+
+    if is_counts:
+        logger.info("Found raw counts. Normalizing to 10,000 counts per cell and log1p transforming for CellTypist.")
+        sc.pp.normalize_total(celltypist_adata, target_sum=1e4)
+        sc.pp.log1p(celltypist_adata)
+        return celltypist_adata
+
+    # expm1 only after the counts check: it overflows on counts
+    row_sums = np.asarray(subset.expm1().sum(axis=1)).ravel() if issparse(subset) else np.expm1(subset).sum(axis=1)
+    if not np.allclose(row_sums, 1e4, rtol=1e-3):
+        raise ValueError("CellTypist input must be either raw integer counts or log1p normalized to 10,000 counts per cell. "
+                         "Please select a matching layer with the 'layer' parameter.")
+
+    return celltypist_adata
+
+
+@deco.log_anndata
+@beartype
+def run_celltypist(adata: sc.AnnData,
+                   model: str = "Immune_All_Low.pkl",
+                   layer: Optional[str] = None,
+                   majority_voting: Optional[str] = None,
+                   model_dir: Optional[str] = None,
+                   prefix: str = "celltypist_") -> None:
+    """
+    Annotate cell types with a pretrained CellTypist model.
+
+    The predictions are added to adata.obs in place:
+    - '<prefix>predicted_labels': the predicted cell type per cell
+    - '<prefix>conf_score': the highest probability per cell
+    - '<prefix>majority_voting': the majority voting cell type per cluster (only if majority_voting is set)
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated. The chosen matrix must contain either raw integer counts,
+        which are normalized internally, or values log1p normalized to 10,000 counts per cell.
+        Any other format raises a ValueError. The matrix itself is not modified.
+    model : str, default "Immune_All_Low.pkl"
+        Path to a CellTypist model file or the name of a CellTypist model.
+        A path (containing a directory part) must exist and is never downloaded.
+        A model name is looked up in the model directory and downloaded there if it is missing.
+        See celltypist.models.models_description() for the available models.
+    layer : Optional[str], default None
+        Name of the layer to use. If None, adata.X is used.
+    majority_voting : Optional[str], default None
+        Name of an adata.obs clustering column used for majority voting. If None, no majority voting is done.
+    model_dir : Optional[str], default None
+        Directory where models are stored and downloaded to.
+        If None, sctoolbox.settings.model_dir is used, or CellTypist's own default location if that is empty.
+    prefix : str, default ``"celltypist_"``
+        Prefix of the columns added to adata.obs.
+
+    Raises
+    ------
+    KeyError
+        1. If layer is not in adata.layers.
+        2. If majority_voting is not a column in adata.obs.
+    FileNotFoundError
+        1. If model is a path to a file that does not exist.
+        2. If the model could not be downloaded.
+    """
+
+    utils.checker.check_module("celltypist")
+    from celltypist import models
+    import celltypist
+
+    if majority_voting is not None and majority_voting not in adata.obs.columns:
+        raise KeyError(f"Column '{majority_voting}' was not found in adata.obs.")
+
+    celltypist_adata = _celltypist_input(adata, layer)
+
+    # ---- find or download the model ---- #
+    model_path = Path(model)
+    if not model_path.is_file():
+        if model_path.name != model:  # a path, not a model name
+            raise FileNotFoundError(f"CellTypist model file '{model}' was not found.")
+        model_dir = Path(model_dir or settings.model_dir or models.models_path)
+        model_path = model_dir / model
+        if not model_path.is_file():
+            model_dir.mkdir(parents=True, exist_ok=True)
+
+            # CellTypist downloads to the module global models_path and has no path parameter
+            default_models_path = models.models_path
+            models.models_path = str(model_dir)
+            try:
+                models.download_models(model=model)
+            finally:
+                models.models_path = default_models_path
+
+            # download_models logs errors instead of raising
+            if not model_path.is_file():
+                raise FileNotFoundError(f"CellTypist model '{model}' could not be downloaded to '{model_dir}'.")
+
+    loaded_model = models.Model.load(str(model_path.resolve()))
+
+    # ---- run CellTypist ---- #
+    if majority_voting is not None:
+        predictions = celltypist.annotate(celltypist_adata, model=loaded_model, majority_voting=True,
+                                          over_clustering=adata.obs[majority_voting])
+    else:
+        predictions = celltypist.annotate(celltypist_adata, model=loaded_model)
+
+    columns = {f"{prefix}predicted_labels": predictions.predicted_labels["predicted_labels"].values,
+               f"{prefix}conf_score": predictions.probability_matrix.max(axis=1).values}
+    if majority_voting is not None:
+        columns[f"{prefix}majority_voting"] = predictions.predicted_labels["majority_voting"].values
+
+    for column, values in columns.items():
+        adata.obs[column] = values
+
+    logger.info(f"Added CellTypist predictions to adata.obs columns: {list(columns)}")
+
+
+@beartype
+def _scanvi_map_query(adata: sc.AnnData,
+                      query: sc.AnnData,
+                      reference_model: Any,
+                      query_epochs: Optional[int],
+                      column_added: str) -> None:
+    """
+    Adapt a trained scANVI model to the query and add its predictions to adata.obs.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object the predictions are added to in place.
+    query : sc.AnnData
+        Minimal query object with the model genes, batch and unlabeled label column. It is modified in place.
+    reference_model : Any
+        Trained scvi.model.SCANVI model.
+    query_epochs : Optional[int]
+        Number of epochs to adapt the model to the query. If None, scvi-tools chooses the number.
+    column_added : str
+        Name of the adata.obs column the predictions are added to.
+    """
+
+    import scvi
+
+    # ---- adapt the model to the query ---- #
+    scvi.model.SCANVI.prepare_query_anndata(query, reference_model)
+    qmodel = scvi.model.SCANVI.load_query_data(query, reference_model)
+    qmodel.train(max_epochs=query_epochs, plan_kwargs={"weight_decay": 0.0})
+
+    # ---- predict ---- #
+    adata.obs[column_added] = pd.Categorical(qmodel.predict())
+    adata.obs[f"{column_added}_probability"] = qmodel.predict(soft=True).max(axis=1).values
+
+    logger.info(f"Added scANVI predictions to adata.obs columns: ['{column_added}', '{column_added}_probability']")
+
+
+@beartype
+def _model_gene_names(model_var: pd.DataFrame, gene_column: Optional[str]) -> pd.Series:
+    """
+    Map the gene names of a model .var column to the model genes.
+
+    Parameters
+    ----------
+    model_var : pd.DataFrame
+        The .var table of the model.
+    gene_column : Optional[str]
+        Name of the model_var column with the gene names. If None, the model var_names are used.
+
+    Returns
+    -------
+    pd.Series
+        The model var_names, indexed by the gene names. Names occurring more than once are ambiguous and left out.
+    """
+
+    if gene_column is None:
+        return pd.Series(model_var.index, index=model_var.index)
+    ambiguous = model_var[gene_column].duplicated(keep=False)
+    return pd.Series(model_var.index[~ambiguous], index=model_var[gene_column][~ambiguous].values)
+
+
+@deco.log_anndata
+@beartype
+def run_scanvi(adata: sc.AnnData,  # noqa: C901
+               reference: sc.AnnData | str,
+               label_column: str,
+               layer: Optional[str] = None,
+               reference_layer: Optional[str] = None,
+               batch_column: Optional[str] = None,
+               column_added: str = "scANVI_pred_celltype",
+               scvi_epochs: Optional[int] = None,
+               scanvi_epochs: Optional[int] = None,
+               query_epochs: Optional[int] = None,
+               random_state: Optional[int] = 0) -> None:
+    """
+    Transfer cell type labels from an annotated reference with scANVI.
+
+    Training follows the scArches approach: a scVI model and then a scANVI model are trained
+    on the reference only. The scANVI model is then adapted to the query and predicts its cell types.
+    Labels therefore come from the reference only.
+
+    The predictions are added to adata.obs in place:
+    - '<column_added>': the predicted cell type per cell
+    - '<column_added>_probability': the highest probability per cell
+
+    Apart from these columns, adata and reference are not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated (the query). The chosen matrix must contain raw counts.
+    reference : sc.AnnData | str
+        Annotated reference adata object or path to an .h5ad file. The chosen matrix must contain raw counts.
+        Only genes shared with adata are used, so a reference subset to highly variable genes speeds up training.
+    label_column : str
+        Name of the reference.obs column with the cell type labels.
+        Reference cells with NaN labels are used as unlabeled cells ("Unknown" for scANVI).
+    layer : Optional[str], default None
+        Name of the adata layer with the counts. If None, adata.X is used.
+    reference_layer : Optional[str], default None
+        Name of the reference layer with the counts. If None, reference.X is used.
+    batch_column : Optional[str], default None
+        Name of a batch column present in adata.obs and reference.obs.
+        If None, the dataset of origin (reference or query) is used as batch.
+    column_added : str, default "scANVI_pred_celltype"
+        Name of the adata.obs column the predictions are added to.
+    scvi_epochs : Optional[int], default None
+        Number of epochs to train the scVI model on the reference. If None, scvi-tools chooses the number.
+    scanvi_epochs : Optional[int], default None
+        Number of epochs to train the scANVI model on the reference. If None, scvi-tools chooses the number.
+    query_epochs : Optional[int], default None
+        Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
+    random_state : Optional[int], default 0
+        Random seed for reproducible results. It is set via scvi.settings.seed, which reseeds Python,
+        numpy and torch globally, so it also affects code run afterwards. If None, no seed is set.
+
+    Raises
+    ------
+    KeyError
+        1. If label_column is not in reference.obs.
+        2. If layer is not in adata.layers or reference_layer is not in reference.layers.
+        3. If batch_column is not in both adata.obs and reference.obs.
+    ValueError
+        1. If all reference labels are NaN.
+        2. If the reference labels contain "Unknown", which marks unlabeled cells for scANVI.
+        3. If adata or reference has non-unique var_names.
+        4. If adata and reference share no genes.
+    """
+
+    utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
+    import scvi
+
+    if isinstance(reference, str):
+        reference = sc.read_h5ad(reference)
+
+    # ---- check input ---- #
+    if label_column not in reference.obs.columns:
+        raise KeyError(f"Column '{label_column}' was not found in reference.obs.")
+    n_unlabeled = reference.obs[label_column].isna().sum()
+    if n_unlabeled == reference.n_obs:
+        raise ValueError(f"All reference labels in '{label_column}' are NaN.")
+    if (reference.obs[label_column] == "Unknown").any():
+        raise ValueError(f"The reference label 'Unknown' in '{label_column}' is reserved for unlabeled cells. Please rename it.")
+    if n_unlabeled > 0:
+        logger.info(f"{n_unlabeled} reference cells with NaN in '{label_column}' are used as unlabeled cells.")
+    for obj, obj_layer, name in [(adata, layer, "adata"), (reference, reference_layer, "reference")]:
+        if obj_layer is not None and obj_layer not in obj.layers:
+            raise KeyError(f"Layer '{obj_layer}' was not found in {name}.layers.")
+        if not obj.var_names.is_unique:
+            raise ValueError(f"{name}.var_names are not unique. Please run {name}.var_names_make_unique() first.")
+    if batch_column is not None and not (batch_column in adata.obs.columns and batch_column in reference.obs.columns):
+        raise KeyError(f"Column '{batch_column}' was not found in both adata.obs and reference.obs.")
+
+    genes = reference.var_names.intersection(adata.var_names)
+    if len(genes) == 0:
+        raise ValueError("adata and reference share no genes.")
+    logger.info(f"Using {len(genes)} genes shared by adata and reference.")
+
+    if random_state is not None:
+        scvi.settings.seed = random_state
+
+    # ---- build minimal objects, so the input objects stay untouched ---- #
+    batch_key = batch_column or "_batch"
+    objects = {}
+    for name, obj, obj_layer in [("reference", reference, reference_layer), ("query", adata, layer)]:
+        matrix = obj.X if obj_layer is None else obj.layers[obj_layer]
+        obs = pd.DataFrame({batch_key: obj.obs[batch_column].values if batch_column else name}, index=obj.obs_names)
+        objects[name] = sc.AnnData(X=matrix[:, obj.var_names.get_indexer(genes)],  # fancy indexing copies
+                                   obs=obs,
+                                   var=pd.DataFrame(index=genes))
+    ref, query = objects["reference"], objects["query"]
+    # drop unused categories: a label without cells breaks load_query_data and must not be predicted
+    labels = pd.Categorical(reference.obs[label_column].values).remove_unused_categories()
+    if n_unlabeled > 0:
+        labels = labels.add_categories("Unknown").fillna("Unknown")
+    ref.obs[label_column] = labels
+    query.obs[label_column] = "Unknown"
+
+    # ---- train on the reference ---- #
+    scvi.model.SCVI.setup_anndata(ref, batch_key=batch_key, labels_key=label_column)
+    vae = scvi.model.SCVI(ref)
+    vae.train(max_epochs=scvi_epochs)
+
+    lvae = scvi.model.SCANVI.from_scvi_model(vae, unlabeled_category="Unknown")
+    lvae.train(max_epochs=scanvi_epochs)
+
+    _scanvi_map_query(adata, query, lvae, query_epochs, column_added)
+
+
+@deco.log_anndata
+@beartype
+def run_scanvi_pretrained(adata: sc.AnnData,  # noqa: C901
+                          model: str,
+                          layer: Optional[str] = None,
+                          batch_column: Optional[str] = None,
+                          gene_column: Optional[str] = "auto",
+                          column_added: str = "scANVI_pred_celltype",
+                          query_epochs: Optional[int] = None,
+                          model_dir: Optional[str] = None,
+                          random_state: Optional[int] = 0) -> None:
+    """
+    Predict cell types by mapping the data onto a pretrained scANVI model.
+
+    The query is mapped onto the pretrained model following the scArches approach,
+    without training on a reference. Labels therefore come from the model only.
+
+    The predictions are added to adata.obs in place:
+    - '<column_added>': the predicted cell type per cell
+    - '<column_added>_probability': the highest probability per cell
+
+    Apart from these columns, adata is not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Adata object to be annotated (the query). The chosen matrix must contain raw counts.
+    model : str
+        Name of a scvi-hub model, e.g. "scvi-tools/tabula-sapiens-heart-scanvi", or path to a local model folder
+        saved with save_anndata=True. See https://huggingface.co/scvi-tools for the available models.
+        A scvi-hub model needs huggingface_hub, e.g. via 'pip install scvi-tools[hub]'.
+    layer : Optional[str], default None
+        Name of the adata layer with the counts. If None, adata.X is used.
+    batch_column : Optional[str], default None
+        Name of an adata.obs column whose values are used as batches. Values not in the model become new batch
+        categories of the model; values equal to a model batch are mapped onto that batch.
+        If None, all cells form one batch "query".
+    gene_column : Optional[str], default "auto"
+        Name of a model .var column, e.g. "feature_name", whose values match adata.var_names.
+        Values occurring more than once are ambiguous and not used.
+        If None, adata.var_names are matched to the model var_names.
+        If "auto", the model var_names or the text column of the model .var matching the most adata.var_names is
+        used (the var_names on a tie), and the choice is logged. E.g. the CELLxGENE-based scvi-hub models have
+        Ensembl IDs as var_names and gene symbols in "feature_name".
+        Model genes missing in adata are set to zero; a warning is logged if more than 20 % are missing,
+        as the predictions may then be less reliable.
+    column_added : str, default "scANVI_pred_celltype"
+        Name of the adata.obs column the predictions are added to.
+    query_epochs : Optional[int], default None
+        Number of epochs to adapt the scANVI model to the query. If None, scvi-tools chooses the number.
+    model_dir : Optional[str], default None
+        Directory where scvi-hub models are downloaded to.
+        If None, sctoolbox.settings.model_dir is used, or the Hugging Face cache if that is empty.
+    random_state : Optional[int], default 0
+        Random seed for reproducible results. It is set via scvi.settings.seed, which reseeds Python,
+        numpy and torch globally, so it also affects code run afterwards. If None, no seed is set.
+
+    Raises
+    ------
+    KeyError
+        1. If layer is not in adata.layers.
+        2. If batch_column is not in adata.obs.
+        3. If gene_column is not in the model .var.
+    ValueError
+        1. If adata has non-unique var_names.
+        2. If the model cannot be loaded as a scANVI model, e.g. a scVI-only model.
+        3. If batch_column is set, but the model has no batch key.
+        4. If the model uses covariates (categorical_covariate_keys, continuous_covariate_keys or size_factor_key),
+           which are not supported.
+        5. If adata and the model share no genes.
+    FileNotFoundError
+        If model looks like a path (e.g. starts with '.', '/' or '~'), but the folder does not exist.
+    """
+
+    utils.checker.check_module("scvi", "scvi-tools can be installed with e.g. 'pip install scvi-tools'.")
+    import scvi
+
+    # ---- check input ---- #
+    if layer is not None and layer not in adata.layers:
+        raise KeyError(f"Layer '{layer}' was not found in adata.layers.")
+    if not adata.var_names.is_unique:
+        raise ValueError("adata.var_names are not unique. Please run adata.var_names_make_unique() first.")
+    if batch_column is not None and batch_column not in adata.obs.columns:
+        raise KeyError(f"Column '{batch_column}' was not found in adata.obs.")
+
+    # ---- find or download the model ---- #
+    folder = model
+    if not Path(model).is_dir():
+        if model.startswith((".", "~")) or Path(model).anchor or len(Path(model).parts) > 2:  # a path, not "org/name"
+            raise FileNotFoundError(f"Model folder '{model}' was not found.")
+        utils.checker.check_module("huggingface_hub", "It can be installed with e.g. 'pip install scvi-tools[hub]'.")
+        from scvi.hub import HubModel  # not loaded by import scvi
+        folder = HubModel.pull_from_huggingface_hub(model, cache_dir=model_dir or settings.model_dir or None).local_dir
+        logger.info(f"Using scvi-hub model '{model}' from '{folder}'.")
+
+        # shortcut: huggingface_hub's thread_map deletes tqdm._lock, so scvi's progress bar then fails in Jupyter
+        # (AttributeError '_lock'); restoring the lock works around it, remove when fixed upstream
+        from tqdm.auto import tqdm
+        tqdm.get_lock()
+
+    try:
+        reference_model = scvi.model.SCANVI.load(folder)
+    except ValueError as err:
+        raise ValueError(f"'{model}' could not be loaded as a scANVI model (only scANVI models are supported, "
+                         f"as they carry a cell type classifier; for scVI-only models see #463): {err}") from err
+
+    setup_args = reference_model.adata_manager.registry["setup_args"]
+    labels_key, batch_key, model_layer = setup_args["labels_key"], setup_args["batch_key"], setup_args["layer"]
+    if batch_column is not None and batch_key is None:
+        raise ValueError(f"Column '{batch_column}' cannot be used, as the model has no batch key.")
+    covariates = {key: setup_args[key] for key in ("categorical_covariate_keys", "continuous_covariate_keys",
+                                                   "size_factor_key") if setup_args.get(key)}
+    if covariates:
+        raise ValueError(f"'{model}' uses covariates, which are not supported: {covariates}")
+
+    # ---- match genes; names maps the query gene names to the model genes ---- #
+    model_var = reference_model.adata.var
+    if gene_column == "auto":
+        candidates = [None] + [c for c in model_var.columns if not pd.api.types.is_numeric_dtype(model_var[c])]
+        gene_column = max(candidates, key=lambda c: adata.var_names.isin(_model_gene_names(model_var, c).index).sum())
+        choice = "the model var_names" if gene_column is None else f"the model .var column '{gene_column}'"
+        logger.info(f"Matching genes by {choice} (gene_column='auto').")
+    elif gene_column is not None and gene_column not in model_var.columns:
+        raise KeyError(f"Column '{gene_column}' was not found in the model .var.")
+    names = _model_gene_names(model_var, gene_column)
+    if len(names) < len(model_var):
+        logger.info(f"Not using {len(model_var) - len(names)} model genes with ambiguous values in '{gene_column}'.")
+
+    genes = adata.var_names[adata.var_names.isin(names.index)]
+    if len(genes) == 0:
+        raise ValueError("adata and the model share no genes.")
+    logger.info(f"{len(genes)} of {len(model_var)} model genes found in adata.")
+    missing = 1 - len(genes) / len(model_var)
+    if missing > 0.2:
+        logger.warning(f"{missing:.1%} of the model genes are missing in adata and set to zero. "
+                       "The predictions may be less reliable.")
+
+    # ---- build a minimal query, so adata stays untouched ---- #
+    matrix = adata.X if layer is None else adata.layers[layer]
+    obs = pd.DataFrame({labels_key: setup_args["unlabeled_category"]}, index=adata.obs_names)
+    if batch_key is not None:
+        obs[batch_key] = adata.obs[batch_column].values if batch_column else "query"
+    query = sc.AnnData(X=matrix[:, adata.var_names.get_indexer(genes)],  # fancy indexing copies
+                       obs=obs,
+                       var=pd.DataFrame(index=names[genes].values))
+    if model_layer is not None:
+        query.layers[model_layer] = query.X
+
+    if random_state is not None:
+        scvi.settings.seed = random_state
+
+    _scanvi_map_query(adata, query, reference_model, query_epochs, column_added)
+
+
+#####################################################################
+#                       Compare annotations                         #
+#####################################################################
+
+@beartype
+def compare_annotations(adata: sc.AnnData, columns: list[str]) -> pd.DataFrame:
+    """
+    Compute the pairwise agreement of annotation columns as adjusted Rand index (ARI).
+
+    The ARI is 1 for identical annotations (up to label renaming) and around 0 for random agreement.
+    Each pair is compared on the cells where both columns are not NaN.
+    A pair without such cells gets NaN and a warning. adata is not modified.
+
+    Parameters
+    ----------
+    adata : sc.AnnData
+        Annotated data matrix object.
+    columns : list[str]
+        Names of the adata.obs columns to compare.
+
+    Returns
+    -------
+    pd.DataFrame
+        Square matrix of pairwise ARI values with columns as index and columns.
+
+    Raises
+    ------
+    KeyError
+        If any of the columns is not found in adata.obs.
+    ValueError
+        If columns contains duplicate names.
+    """
+
+    from sklearn.metrics import adjusted_rand_score
+
+    missing = [column for column in columns if column not in adata.obs.columns]
+    if missing:
+        raise KeyError(f"Columns {missing} were not found in adata.obs.")
+    if len(set(columns)) < len(columns):
+        raise ValueError(f"The columns to compare contain duplicate names: {columns}")
+
+    ari = pd.DataFrame(1.0, index=columns, columns=columns)
+    for i, column1 in enumerate(columns):
+        for column2 in columns[i + 1:]:
+            labels = adata.obs[[column1, column2]].dropna()
+            if labels.empty:
+                logger.warning(f"No cell is labeled in both '{column1}' and '{column2}'. Their ARI is set to NaN.")
+                score = np.nan
+            else:
+                score = adjusted_rand_score(labels[column1], labels[column2])
+            ari.loc[column1, column2] = ari.loc[column2, column1] = score
+
+    return ari
 
 
 #####################################################################

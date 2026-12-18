@@ -21,17 +21,6 @@ plt.switch_backend("Agg")
 # defining a local duplicate fixture here.
 
 
-@pytest.fixture(autouse=True)
-def _close_figures():
-    """Close all Matplotlib figures after each test.
-
-    The plotting functions return their figures and leave them registered with
-    pyplot, so without this they pile up across the file.
-    """
-    yield
-    plt.close("all")
-
-
 @pytest.fixture
 def preprocessed_adata(adata_h5ad):
     """Return a copy of `adata_h5ad` with a 2D UMAP and cell types.

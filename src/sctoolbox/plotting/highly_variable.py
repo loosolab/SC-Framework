@@ -29,7 +29,7 @@ def violin_HVF_distribution(adata: sc.AnnData, save: Optional[str] = None, **kwa
     # get the number of cells per highly variable feature
     hvf_var = adata.var[adata.var['highly_variable']]  # 'highly_variable' is a boolean column
     n_cells = hvf_var['n_cells_by_counts']
-    n_cells.reset_index(drop=True, inplace=True)
+    n_cells = n_cells.reset_index(drop=True)
     # violin plot
     fig, ax = plt.subplots()
     ax.violinplot(n_cells, showmeans=True, showmedians=True, **kwargs)

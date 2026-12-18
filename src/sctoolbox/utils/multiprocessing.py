@@ -35,7 +35,7 @@ def get_pbar(total: int, description: str, **kwargs: Any) -> "tqdm.tqdm":
     """
 
     if utils.jupyter._is_notebook() is True:
-        from tqdm import tqdm_notebook as tqdm
+        from tqdm.notebook import tqdm
     else:
         from tqdm import tqdm
 

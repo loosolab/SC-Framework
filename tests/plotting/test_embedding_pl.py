@@ -118,6 +118,18 @@ def test_feature_per_group(adata, x, top_n, style, assert_axes_array):
     assert_axes_array(axs.flatten())
 
 
+def test_feature_per_group_gene_symbols(adata_fun_scope, assert_axes_array):
+    """Test the feature_per_group plot with duplicated gene_symbols."""
+    adata_fun_scope.var["sym"] = ["dup", "dup"] + adata_fun_scope.var_names[2:].tolist()
+
+    axs = pl.feature_per_group(adata=adata_fun_scope,
+                               y="louvain",
+                               x=["dup_1", adata_fun_scope.var_names[2]],
+                               gene_symbols="sym")
+
+    assert_axes_array(axs.flatten())
+
+
 @pytest.mark.parametrize("top_n, x, y", [
     (None, None, "clustering"),  # neither top_n nor x set
     (3, True, "clustering"),  # both top_n and x set
@@ -289,7 +301,7 @@ def test_compare_embeddings(request, adata, embedding, var_list):
     adata_cp = adata.copy()
 
     # check that function can deal with missing vars
-    adata_cp.obs.drop(columns=["condition"], inplace=True)
+    adata_cp.obs = adata_cp.obs.drop(columns=["condition"])
 
     adata_list = [adata, adata_cp]
     if var_list == "list":

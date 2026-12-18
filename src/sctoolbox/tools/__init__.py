@@ -11,6 +11,7 @@ __all__ = [
     "calc_overlap_fc",
     "celltype_annotation",
     "clustering",
+    "denis",
     "dim_reduction",
     "download_data",
     "embedding",

@@ -1,7 +1,6 @@
 """Module for cell clustering."""
 import scanpy as sc
 import numpy as np
-import warnings
 import matplotlib.pyplot as plt
 import sctoolbox.utils as utils
 import sctoolbox.utils.decorator as deco
@@ -122,15 +121,12 @@ def recluster(adata: sc.AnnData,  # noqa: C901
             if embedding not in adata.obsm:
                 raise KeyError(f"The embedding '{embedding}' was not found in adata.obsm. Please adjust this parameter.")
 
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=UserWarning, message="No data for colormapping provided via 'c'*")
+        fig, ax = plt.subplots(1, 2, figsize=(8, 4))
+        sc.pl.embedding(adata_copy, basis=embedding, color=column, ax=ax[0], show=False, legend_loc="on data")
+        ax[0].set_title(f"Before re-clustering\n(column name: '{column}')")
 
-            fig, ax = plt.subplots(1, 2, figsize=(8, 4))
-            sc.pl.embedding(adata_copy, basis=embedding, color=column, ax=ax[0], show=False, legend_loc="on data")
-            ax[0].set_title(f"Before re-clustering\n(column name: '{column}')")
-
-            sc.pl.umap(adata, color=key_added, ax=ax[1], show=False, legend_loc="on data")
-            ax[1].set_title(f"After re-clustering\n (column name: '{key_added}')")
+        sc.pl.umap(adata, color=key_added, ax=ax[1], show=False, legend_loc="on data")
+        ax[1].set_title(f"After re-clustering\n (column name: '{key_added}')")
 
 
 def gini(x: npt.ArrayLike) -> float:

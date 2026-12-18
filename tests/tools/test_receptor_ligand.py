@@ -378,22 +378,21 @@ def test_filter_anndata(
     expected_success
 ):
     """Test filtering AnnData based on conditions."""
-    with warnings.catch_warnings(record=True):
-        # Filter data
-        result = rl._filter_anndata(
-            adata=adata_with_conditions,
-            condition_values=condition_values,
-            condition_columns=condition_columns,
-            cluster_column='cluster'
-        )
+    # Filter data
+    result = rl._filter_anndata(
+        adata=adata_with_conditions,
+        condition_values=condition_values,
+        condition_columns=condition_columns,
+        cluster_column='cluster'
+    )
 
-        if expected_success:
-            assert result is not None
-            # Check condition filtering
-            for col, val in zip(condition_columns, condition_values):
-                assert all(result.obs[col] == val)
-        else:
-            assert result is None
+    if expected_success:
+        assert result is not None
+        # Check condition filtering
+        for col, val in zip(condition_columns, condition_values):
+            assert all(result.obs[col] == val)
+    else:
+        assert result is None
 
 
 def test_filter_anndata_mismatch_condition_lengths(adata_with_conditions):
@@ -433,28 +432,27 @@ def test_filter_anndata_with_filters(
     if callable(gene_filter):
         gene_filter = gene_filter(adata_with_conditions)
 
-    with warnings.catch_warnings(record=True):
-        # Filter data with provided filters
-        result = rl._filter_anndata(
-            adata=adata_with_conditions,
-            condition_values=['control'],
-            condition_columns=['condition'],
-            cluster_column='cluster',
-            cluster_filter=cluster_filter,
-            gene_column='gene',
-            gene_filter=gene_filter
-        )
+    # Filter data with provided filters
+    result = rl._filter_anndata(
+        adata=adata_with_conditions,
+        condition_values=['control'],
+        condition_columns=['condition'],
+        cluster_column='cluster',
+        cluster_filter=cluster_filter,
+        gene_column='gene',
+        gene_filter=gene_filter
+    )
 
-        if should_succeed:
-            assert result is not None
-            if cluster_filter:
-                for cluster in cluster_filter:
-                    assert cluster in result.obs['cluster'].unique()
-            if gene_filter:
-                for gene in gene_filter:
-                    assert gene in result.var['gene'].tolist()
-        else:
-            assert result is None
+    if should_succeed:
+        assert result is not None
+        if cluster_filter:
+            for cluster in cluster_filter:
+                assert cluster in result.obs['cluster'].unique()
+        if gene_filter:
+            for gene in gene_filter:
+                assert gene in result.var['gene'].tolist()
+    else:
+        assert result is None
 
 
 @pytest.mark.parametrize(
@@ -973,14 +971,13 @@ def test_process_condition_combinations_time_analysis(
                     'abs_diff_dummy': [0.5]
                 })
 
-                with warnings.catch_warnings(record=True):
-                    rl._process_condition_combinations(
-                        adata=adata_with_conditions,
-                        condition_columns=['timepoint'],
-                        condition_values_dict={'timepoint': timepoints},
-                        cluster_column='cluster',
-                        sequential_time_analysis=sequential
-                    )
+                rl._process_condition_combinations(
+                    adata=adata_with_conditions,
+                    condition_columns=['timepoint'],
+                    condition_values_dict={'timepoint': timepoints},
+                    cluster_column='cluster',
+                    sequential_time_analysis=sequential
+                )
 
 
 def test_calculate_condition_differences_time_analysis(adata_with_conditions):

@@ -147,7 +147,7 @@ def annotate_adata(adata: sc.AnnData,  # noqa: C901
 
     # Convert regions to dict for uropa
     idx2name = {i: name for i, name in enumerate(regions.index)}
-    regions.reset_index(inplace=True, drop=True)  # drop index to get unique order for peak id
+    regions = regions.reset_index(drop=True)  # drop index to get unique order for peak id
     region_dicts = []
     for idx, row in regions.iterrows():
         d = {"peak_chr": row[coordinate_cols[0]],
@@ -165,7 +165,7 @@ def annotate_adata(adata: sc.AnnData,  # noqa: C901
 
     # Drop some columns already present
     drop_columns = ["peak_chr", "peak_start", "peak_end"]
-    annotations_table.drop(columns=drop_columns, inplace=True)
+    annotations_table = annotations_table.drop(columns=drop_columns)
 
     # Rename feat -> gene to prevent confusion with input features
     rename_dict = {c: c.replace("feat", "gene") for c in annotations_table.columns}
@@ -174,7 +174,7 @@ def annotate_adata(adata: sc.AnnData,  # noqa: C901
                         'distance': 'distance_to_gene',
                         'relative_location': 'relative_location_to_gene',
                         'query': 'annotation_query'})
-    annotations_table.rename(columns=rename_dict, inplace=True)
+    annotations_table = annotations_table.rename(columns=rename_dict)
 
     # Set columns as categorical
     cols = rename_dict.values()
@@ -187,12 +187,12 @@ def annotate_adata(adata: sc.AnnData,  # noqa: C901
     if len(existing) > 0:
         logger.warning("WARNING: The following annotation columns already exist in adata.var: {0}".format(existing))
         logger.info("These columns will be overwritten by the annotation")
-        regions.drop(columns=existing, inplace=True)
+        regions = regions.drop(columns=existing)
 
     # Merge original sites with annotations
     regions_annotated = regions.merge(annotations_table, how="outer", left_index=True, right_on="_peak_id")
     regions_annotated.index = [idx2name[i] for i in regions_annotated["_peak_id"]]  # put index name back into regions
-    regions_annotated.drop(columns=["_peak_id"], inplace=True)
+    regions_annotated = regions_annotated.drop(columns=["_peak_id"])
 
     # Duplicate peaks in adata if best is False
     if best is False:
